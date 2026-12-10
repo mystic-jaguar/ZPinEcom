@@ -218,6 +218,13 @@ describe('POST /orders', () => {
     expect(res.status).toBe(400);
   });
 
+  it('rejects a payment method other than cod/razorpay (E1)', async () => {
+    const res = await request(app).post(BASE).set(bearerHeader(custToken))
+      .send({ shippingAddressId: addressId, paymentMethod: 'cash' });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/cod.*razorpay/);
+  });
+
   it('returns 400 when cart is empty', async () => {
     mockCheckout([]);
     const res = await request(app)

@@ -27,7 +27,7 @@ import { cacheDel, cacheDelPattern } from '../utils/redis';
 import { sendPush } from '../utils/push';
 import { sendOrderEmail } from '../utils/orderEmail';
 import { ORDER_ITEMS_JSON } from '../utils/orderItemsSql';
-import { afterSettle, findPaidRazorpayPayment, settleGroupPayment } from '../utils/settlePayment';
+import { afterSettle, checkoutReceipts, findPaidRazorpayPayment, settleGroupPayment } from '../utils/settlePayment';
 import { safeIdentifier } from '../utils/sql';
 import { logger } from '../utils/logger';
 
@@ -441,6 +441,13 @@ router.post('/', authenticate, orderCreateLimiter, async (req: AuthRequest, res:
     res.status(400).json({ success: false, message: 'shippingAddressId and paymentMethod are required' });
     return;
   }
+  // Only these two exist downstream: seller notify, delivery collect and the
+  // sweep each read payment_method, and any other string ('cash', 'upi') was
+  // COD to one and online to another — goods shipped with nothing collected.
+  if (paymentMethod !== 'cod' && paymentMethod !== 'razorpay') {
+    res.status(400).json({ success: false, message: "paymentMethod must be 'cod' or 'razorpay'" });
+    return;
+  }
 
   // Ensure the coupon_redemptions table exists before the checkout transaction
   // may write to it (idempotent; a no-op after the first call / startup).
@@ -827,10 +834,13 @@ router.post('/', authenticate, orderCreateLimiter, async (req: AuthRequest, res:
                in_stock = CASE WHEN quantity - $1 <= 0 THEN false ELSE in_stock END,
                updated_at = NOW()
            WHERE id = $2 AND quantity >= $1
-             -- Per-size stock is checked too: a sold-out size must not sell
-             -- while other sizes still hold the product total up.
-             AND (COALESCE(size_quantities ? $3::text, false) = false
-                  OR COALESCE((size_quantities->>$3)::int, 0) >= $1)
+             -- A sized product must be bought in a size it has, with enough of
+             -- that size: a missing or made-up size used to slip through and
+             -- decrement only the total (POST /cart checks this, but checkout
+             -- rebuilds the cart from the client's lines).
+             AND (size_quantities IS NULL OR size_quantities = '{}'::jsonb
+                  OR (size_quantities ? $3::text
+                      AND COALESCE((size_quantities->>$3)::int, 0) >= $1))
            RETURNING id`,
           [item.quantity, item.product_id, item.variant || null]
         );
@@ -2290,7 +2300,7 @@ function groupCandidates(rows: any[]): any[][] {
 async function rescuePaidCheckout(client: any, group: any[], settled: (() => Promise<void>)[]): Promise<boolean> {
   const ids = group.map((r: any) => r.id);
   try {
-    const paid = await findPaidRazorpayPayment(ids);
+    const paid = await findPaidRazorpayPayment(checkoutReceipts(group));
     if (!paid) return false;
 
     // Same replay guard as verify — a payment id already bound to another order
@@ -2349,7 +2359,7 @@ async function sweepStaleCheckouts(): Promise<void> {
     // NOW() would read every order as 5h30m in the future and silently sweep
     // nothing. SKIP LOCKED so a concurrent checkout or verify is never blocked.
     const stale = await client.query(
-      `SELECT id, group_id FROM ${ORDERS}
+      `SELECT id, group_id, order_number FROM ${ORDERS}
         WHERE status = 'pending'
           AND payment_status = 'pending'
           AND created_at < (NOW() AT TIME ZONE 'Asia/Kolkata') - ($1 || ' minutes')::interval

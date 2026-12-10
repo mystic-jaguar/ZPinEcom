@@ -61,7 +61,7 @@ app.use(helmet({
 }));
 
 // ─── Proxy Trust (Render reverse proxy) ─────────────────────────────────────
-app.set('trust proxy', 1);
+app.set('trust proxy', 'loopback'); // only nginx on this host may set X-Forwarded-For (audit X1)
 
 // ─── Request Logging ─────────────────────────────────────────────────────────
 app.use(requestLogger);

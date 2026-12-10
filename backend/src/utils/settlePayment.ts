@@ -54,6 +54,15 @@ export async function findPaidRazorpayPayment(
 }
 
 /**
+ * Every Razorpay `receipt` a checkout may have been minted under: the app writes
+ * the order id, the website writes order_number (`ZP-<id>`). The stale sweep must
+ * try both, or a paid website checkout whose verify never ran is deleted.
+ */
+export function checkoutReceipts(group: { id: string; order_number?: string | null }[]): string[] {
+  return [...new Set([...group.map((r) => String(r.id)), ...group.map((r) => r.order_number).filter(Boolean) as string[]])];
+}
+
+/**
  * Mark a checkout's sub-orders settled, inside the caller's open transaction.
  * Shared by /razorpay/verify and by the stale-sweep rescue so the two can never
  * drift — one of them forgetting to notify a seller or write history is a bug
