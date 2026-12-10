@@ -1133,7 +1133,9 @@ router.post('/:id/return', authenticate, async (req: AuthRequest, res: Response)
 
     const orderItems = (
       await client.query(
-        `SELECT id, price, quantity FROM ${ORDER_ITEMS} WHERE order_id = $1`,
+        `SELECT oi.id, oi.price, oi.quantity, oi.product_name, p.is_returnable, p.return_days
+           FROM ${ORDER_ITEMS} oi LEFT JOIN products p ON p.id = oi.product_id
+          WHERE oi.order_id = $1`,
         [req.params.id]
       )
     ).rows;
@@ -1235,6 +1237,25 @@ router.post('/:id/return', authenticate, async (req: AuthRequest, res: Response)
     }
 
     const resolvedLines = resolveReturnLines(requested, remainingItems);
+    // The seller's per-product policy (audit W8): a non-returnable product can't
+    // come back, and a shorter return_days closes that line's window early. The
+    // 7-day platform cap above still applies to everything.
+    const itemById = new Map(orderItems.map((i: any) => [String(i.id), i]));
+    for (const line of resolvedLines as any[]) {
+      const item: any = itemById.get(String(line.id));
+      if (!item) continue;
+      if (item.is_returnable === false) {
+        await client.query('ROLLBACK');
+        res.status(400).json({ success: false, message: `${item.product_name || 'This item'} can't be returned.` });
+        return;
+      }
+      const days = Number(item.return_days);
+      if (Number.isFinite(days) && days > 0 && Date.now() > placedAt + days * 24 * 60 * 60 * 1000) {
+        await client.query('ROLLBACK');
+        res.status(400).json({ success: false, message: `The ${days}-day return window for ${item.product_name || 'this item'} has closed.` });
+        return;
+      }
+    }
     if (resolvedLines.length === 0) {
       await client.query('ROLLBACK');
       res.status(400).json({ success: false, message: 'Select at least one item to return' });
@@ -1667,6 +1688,17 @@ router.patch('/:id/return-dropoff', authenticate, async (req: AuthRequest, res: 
       return;
     }
 
+    // Only the partner who collected it may hand it over (audit X3/E5). The
+    // pickup entry's `by` is the token subject the delivery backend stamped.
+    if (req.userRole === 'delivery_partner') {
+      const pickedBy = (currentReturn.status_history || []).find((e: any) => e?.status === 'picked_up')?.by;
+      if (String(pickedBy || '') !== String(req.userId || '')) {
+        await client.query('ROLLBACK');
+        res.status(403).json({ success: false, message: 'This return was collected by another partner' });
+        return;
+      }
+    }
+
     const expected = dropoffOtpFrom(currentReturn.status_history);
     if (!expected) {
       // Collected before this feature shipped: there is no code for the seller
@@ -1804,6 +1836,16 @@ router.patch('/:id/delivery-return', authenticate, async (req: AuthRequest, res:
       await client.query('ROLLBACK');
       res.status(403).json({ success: false, message: 'This is not your order' });
       return;
+    }
+    // A partner may only turn around a parcel assigned to them (audit X3). Their
+    // service token's subject is 'partner:<delivery_partner_profiles.id>'.
+    if (actorRole === 'delivery_partner') {
+      const assigned = await client.query(`SELECT delivery_boy_id FROM ${ORDERS} WHERE id = $1`, [order.id]);
+      if (`partner:${assigned.rows[0]?.delivery_boy_id ?? ''}` !== String(req.userId || '')) {
+        await client.query('ROLLBACK');
+        res.status(403).json({ success: false, message: 'This order is not assigned to you' });
+        return;
+      }
     }
 
     // Only a failed delivery turns around this way. Guarding on the status also
@@ -2426,7 +2468,7 @@ router.delete('/:id/abandon', authenticate, async (req: AuthRequest, res: Respon
     // id the payment sheet referenced — otherwise a multi-seller cart leaves the
     // other sellers' rows sitting unpaid in their app forever.
     const orders = await client.query(
-      `SELECT id, group_id FROM ${ORDERS}
+      `SELECT id, group_id, order_number FROM ${ORDERS}
         WHERE user_id = $2
           AND group_id = (SELECT group_id FROM ${ORDERS} WHERE id = $1 AND user_id = $2)
           AND status = 'pending'
@@ -2447,6 +2489,25 @@ router.delete('/:id/abandon', authenticate, async (req: AuthRequest, res: Respon
     if (orders.rows.length === 0) {
       await client.query('ROLLBACK');
       res.status(400).json({ success: false, message: 'Order cannot be abandoned' });
+      return;
+    }
+
+    // The app calls this when the payment SDK reports failure — including a
+    // network error AFTER a UPI payment succeeded. Ask Razorpay first (same
+    // check as the stale sweep): a paid checkout is settled, never deleted;
+    // if Razorpay can't be asked, keep the order (audit E4).
+    const settled: (() => Promise<void>)[] = [];
+    if (await rescuePaidCheckout(client, orders.rows, settled)) {
+      await client.query('COMMIT');
+      for (const notify of settled) await notify().catch(() => { /* best-effort */ });
+      await cacheDelPattern(`user:${req.userId}:orders:*`);
+      res.status(409).json({
+        success: false,
+        code: 'PAYMENT_RECEIVED',
+        message: settled.length
+          ? 'Your payment went through — the order is confirmed.'
+          : 'We could not confirm the payment state yet. If you were charged, the order will confirm on its own shortly.',
+      });
       return;
     }
 

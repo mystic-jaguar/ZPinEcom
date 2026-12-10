@@ -122,74 +122,11 @@ describe('POST /notifications read markers', () => {
   });
 });
 
-// ─── POST /notifications/new-order ───────────────────────────────────────────
-
+// ─── POST /notifications/new-order (deleted, audit E3) ──────────────────────
 describe('POST /notifications/new-order', () => {
-  it('returns 401 without auth', async () => {
-    const res = await request(app).post(`${BASE}/new-order`).send({});
-    expect(res.status).toBe(401);
-  });
-
-  it('returns empty arrays when there are no unread notifications', async () => {
-    authOk();
-    getDbMock().mockResolvedValueOnce({ rows: [] }); // no notifications
-
-    const res = await request(app)
-      .post(`${BASE}/new-order`)
-      .set(bearerHeader(sellerToken));
-    expect(res.status).toBe(200);
-    expect(res.body.notifications).toHaveLength(0);
-    expect(res.body.orders).toHaveLength(0);
-  });
-
-  it('returns notifications with order details and marks them as read', async () => {
-    const orderId = 'ORD0001';
-    // fetch unread notifications
-    authOk();
-    getDbMock().mockResolvedValueOnce({
-      rows: [{
-        id: 'NTF0001', title: 'New Order: ZP-ORD0001',
-        message: 'You have a new order',
-        data: JSON.stringify({ orderId, orderNumber: 'ZP-ORD0001', total: 1180, shippingAddress: {} }),
-        created_at: new Date(),
-      }],
-    });
-    // fetch full order details
-    getDbMock().mockResolvedValueOnce({
-      rows: [{
-        id: orderId, order_number: 'ZP-ORD0001', user_id: 'USR0001',
-        status: 'confirmed', payment_status: 'paid',
-        total_amount: '1000', shipping_amount: '0', tax_amount: '180',
-        final_amount: '1180', shipping_address: {}, payment_method: 'razorpay',
-        created_at: new Date(), items: [],
-      }],
-    });
-    // mark as read
-    getDbMock().mockResolvedValueOnce({ rows: [] });
-
-    const res = await request(app)
-      .post(`${BASE}/new-order`)
-      .set(bearerHeader(sellerToken));
-    expect(res.status).toBe(200);
-    expect(res.body.notifications).toHaveLength(1);
-    expect(res.body.orders).toHaveLength(1);
-
-    // Verify mark-as-read was called
-    const calls = getDbMock().mock.calls;
-    const hasUpdate = calls.some((call: any[]) => String(call[0]).includes('UPDATE'));
-    expect(hasUpdate).toBe(true);
-  });
-
-  it('each seller only gets their own notifications (isolation)', async () => {
-    // USR0001 (customer) fetching their own notifications — separate from SLR0001
-    authOk();
-    getDbMock().mockResolvedValueOnce({ rows: [] }); // no new_order notifications for customer
-
-    const res = await request(app)
-      .post(`${BASE}/new-order`)
-      .set(bearerHeader(custToken));
-    expect(res.status).toBe(200);
-    expect(res.body.notifications).toHaveLength(0);
+  it('no longer exists — it leaked decrypted customer contact to sellers', async () => {
+    const res = await request(app).post(`${BASE}/new-order`).set(bearerHeader(sellerToken)).send({});
+    expect(res.status).toBe(404);
   });
 });
 

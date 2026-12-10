@@ -30,6 +30,13 @@ jest.mock('../db', () => {
   };
 });
 
+// Never call the real Razorpay API from tests (the abandon route and the stale
+// sweep ask it whether a checkout was paid). Default: nothing paid.
+jest.mock('../utils/settlePayment', () => ({
+  ...jest.requireActual('../utils/settlePayment'),
+  findPaidRazorpayPayment: jest.fn().mockResolvedValue(null),
+}));
+
 jest.mock('../utils/redis', () => ({
   cacheGet: jest.fn().mockResolvedValue(null),
   cacheSet: jest.fn().mockResolvedValue(undefined),
@@ -380,6 +387,19 @@ describe('DELETE /orders/:id/abandon', () => {
     expect(ordersDelete).toBeDefined();
     expect(ordersDelete![1][0]).toEqual(['ORD0001', 'ORD0002']);
   });
+  it('keeps (and settles) a checkout Razorpay says was paid, instead of deleting it (E4)', async () => {
+    const { findPaidRazorpayPayment } = require('../utils/settlePayment');
+    (findPaidRazorpayPayment as jest.Mock).mockResolvedValueOnce({ paymentId: 'pay_X', amountPaise: 49900 });
+    routeBySql([{ id: 'ORD0001', group_id: 'GRP0001', order_number: 'ZP-ORD0001' }]);
+
+    const res = await request(app).delete(`${BASE}/${orderId}/abandon`).set(bearerHeader(custToken));
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('PAYMENT_RECEIVED');
+    expect(findPaidRazorpayPayment).toHaveBeenCalledWith(['ORD0001', 'ZP-ORD0001']);
+    const deleted = getDbMock().mock.calls.filter((c: any[]) => /DELETE FROM "?orders"? WHERE id = ANY/i.test(c[0]));
+    expect(deleted).toHaveLength(0);
+  });
 });
 
 // ─── POST /orders/:id/return ──────────────────────────────────────────────────
@@ -461,6 +481,24 @@ describe('POST /orders/:id/return', () => {
     expect(JSON.stringify(res.body)).not.toMatch(/already been returned/i);
   });
 
+  it("refuses a line whose product is marked non-returnable (W8)", async () => {
+    const db = require('../db');
+    const itemId = 'bbbbbbbb-9c0b-4ef8-bb6d-6bb9bd380a11';
+    db.__mockQuery.mockImplementation((sql: string) => {
+      if (sql.includes('WHERE id = $1 AND user_id = $2') && sql.includes('"orders"')) {
+        return Promise.resolve({ rows: [{ id: orderId, status: 'delivered', final_amount: '11', created_at: new Date().toISOString() }] });
+      }
+      if (sql.includes('"order_items"') && sql.includes('order_id = $1')) {
+        return Promise.resolve({ rows: [{ id: itemId, price: '9', quantity: 1, product_name: 'Earrings', is_returnable: false }] });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    const res = await request(app).post(`${BASE}/${orderId}/return`).set(bearerHeader(custToken))
+      .send({ orderItemIds: [{ orderItemId: itemId, quantity: 1 }], reason: 'Damaged item' });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/Earrings can't be returned/);
+  });
+
   /**
    * A free-text "Other" reason must survive to the stored row — the seller and
    * the admin queue have nothing else to read.
@@ -477,7 +515,7 @@ describe('POST /orders/:id/return', () => {
       if (sql.includes('WHERE id = $1 AND user_id = $2') && sql.includes('"orders"')) {
         return Promise.resolve({ rows: [{ id: orderId, status: 'delivered', final_amount: '11' }] });
       }
-      if (sql.includes('"order_items"') && sql.includes('WHERE order_id = $1')) {
+      if (sql.includes('"order_items"') && sql.includes('order_id = $1')) {
         return Promise.resolve({ rows: [{ id: itemId, price: '9', quantity: 1 }] });
       }
       return Promise.resolve({ rows: [] });
