@@ -1,6 +1,7 @@
 import {
   parseReturnLines,
   refundForLines,
+  refundForReturn,
   resolveReturnLines,
   tallyReturnedQuantities,
 } from '../utils/returnLines';
@@ -110,5 +111,31 @@ describe('refundForLines', () => {
     const partial = refundForLines(resolveReturnLines([{ id: 'a', quantity: 2 }], items), identity);
     const whole = refundForLines(resolveReturnLines(['a'], items), identity);
     expect(partial.total).toBeLessThan(whole.total);
+  });
+});
+
+// Same numbers as website-customer returnLines.test.js (W10) — both surfaces must agree.
+describe('refundForReturn (E-N4)', () => {
+  const price = (p: any) => Number(p); // customer price already
+  // ₹1000 item, 18% GST = 180, ₹500 coupon, free shipping → paid ₹680.
+  const order = { total_amount: 1000, shipping_amount: 0, tax_amount: 180, delivery_fee: 0, final_amount: 680 };
+
+  it('pro-rates the coupon: the refund never exceeds what was paid', () => {
+    const one = [{ id: 'x', price: 1000, quantity: 1 }];
+    expect(refundForReturn(resolveReturnLines([], one), order, price)).toBe(680);
+  });
+
+  it('two lines returned separately add up to exactly what was paid', () => {
+    const two = [{ id: 'a', price: 600, quantity: 1 }, { id: 'b', price: 400, quantity: 1 }];
+    const a = resolveReturnLines(['a'], two);
+    const b = resolveReturnLines(['b'], two);
+    expect(refundForReturn(a, order, price)).toBe(408); // 708 - 300
+    expect(refundForReturn(b, order, price, [a])).toBe(272); // 472 - 200
+    expect(refundForReturn(b, order, price, [a, b])).toBe(0);
+  });
+
+  it('never refunds shipping or the Instant fee', () => {
+    const shipped = { total_amount: 300, shipping_amount: 40, tax_amount: 54, delivery_fee: 0, final_amount: 394 };
+    expect(refundForReturn(resolveReturnLines([], [{ id: 'z', price: 300, quantity: 1 }]), shipped, price)).toBe(354);
   });
 });

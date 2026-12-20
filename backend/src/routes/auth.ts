@@ -11,6 +11,7 @@ import { canonicalizeEmail, emailCandidates } from '../utils/canonicalizeEmail';
 import { generateId } from '../utils/id';
 import { logger } from '../utils/logger';
 import { sendOTPEmail } from '../utils/mailer';
+import { holdPendingSignup } from '../utils/pendingSignup';
 import { registerPushToken, removePushToken } from '../utils/push';
 import { safeIdentifier } from '../utils/sql';
 
@@ -89,13 +90,15 @@ const otpLimiter = rateLimit({
 // 3 OTP verify attempts per 15 minutes per EMAIL — prevents brute-force of 6-digit
 // OTPs. Was per IP: that let an attacker rotate IPs against one inbox's code, and on
 // carrier NAT one customer's typos locked out everyone else verifying on that IP.
-// Neither verify route tracks attempts on the stored code, so this is the only guard.
+// Keyed on the CANONICAL email, the same form the lookups match (audit E-N1): keyed on
+// the raw address, v.ictim@gmail.com / victim+1@gmail.com each got a fresh counter
+// against the same account's code. recordOtpFailure below burns the code itself.
 const otpVerifyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: isProd ? 3 : 1000,
   keyGenerator: (req) => {
-    const email = String(req.body?.email || '').trim().toLowerCase();
-    return email ? `email:${email}` : ipKeyGenerator(req.ip || '');
+    const email = String(req.body?.email || '').trim();
+    return email ? `email:${canonicalizeEmail(email)}` : ipKeyGenerator(req.ip || '');
   },
   message: { success: false, code: 'RATE_LIMITED', message: 'Too many incorrect codes entered. Please wait 15 minutes, then request a fresh code.' },
   standardHeaders: true,
@@ -133,6 +136,20 @@ const signupLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+
+// Wrong-code cap per account, on the stored code itself (audit E-N1). The limiter
+// above is a window; this burns the code after MAX_OTP_FAILURES misses so the user
+// must request a new one. Same rule as website-customer authController.js. Keyed
+// `reset:<user_id>` / `signup:<canonical email>`, cleared whenever a new code is issued.
+// ponytail: in-memory, fine for the single ecom container; DB column if scaled out.
+const MAX_OTP_FAILURES = 5;
+const otpFailures = new Map<string, number>();
+const OTP_BURNED_MESSAGE = 'Too many incorrect attempts. Please request a new code.';
+function recordOtpFailure(key: string): boolean {
+  const n = (otpFailures.get(key) || 0) + 1;
+  otpFailures.set(key, n);
+  return n >= MAX_OTP_FAILURES;
+}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -272,28 +289,28 @@ router.post('/signup', signupLimiter, async (req: Request, res: Response): Promi
       }
     }
 
-    const passwordHash = await bcrypt.hash(password, 12);
     const generatedUserName = userName || `${email.split('@')[0]}_${Date.now()}`;
     const otp = generateOTP();
     const otpHash = await bcrypt.hash(otp, 10);
 
     // Hold the signup as pending — the users row is created only once the OTP is
-    // verified, so unverified emails/phones never occupy the users table. A repeat
-    // signup for the same email refreshes the pending record and OTP.
-    await pool.query(
-      `INSERT INTO ${PENDING_SIGNUPS}
-         (id, email, name, mobile, user_name, password_hash, otp_hash, expires_at, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7, NOW() + INTERVAL '10 minutes', NOW())
-       ON CONFLICT (email) DO UPDATE SET
-         name = EXCLUDED.name,
-         mobile = EXCLUDED.mobile,
-         user_name = EXCLUDED.user_name,
-         password_hash = EXCLUDED.password_hash,
-         otp_hash = EXCLUDED.otp_hash,
-         expires_at = EXCLUDED.expires_at,
-         created_at = NOW()`,
-      [generateId(), email.toLowerCase(), name, mobile || null, generatedUserName, passwordHash, otpHash]
-    );
+    // verified. A live pending row keeps the password its first registrant chose:
+    // a repeat with the same password refreshes the code, any other password is
+    // refused (audit W-N1; same rule as the website, which writes this table too).
+    const held = await holdPendingSignup(pool, {
+      id: generateId(), email: email.toLowerCase(), name, mobile: mobile || null,
+      userName: generatedUserName, password, otpHash,
+    });
+    if (!held) {
+      logger.authFailure(req.ip || '', 'signup', 'pending_signup_busy');
+      res.status(409).json({
+        success: false,
+        code: 'SIGNUP_PENDING',
+        message: 'A sign-up for this email is already waiting for its code. Use the code we sent, or try again in 10 minutes.',
+      });
+      return;
+    }
+    otpFailures.delete(`signup:${email.toLowerCase()}`);
 
     let otpEmailSent = true;
     try {
@@ -567,6 +584,7 @@ router.post('/forgetPassword/sendOTP', otpLimiter, async (req: Request, res: Res
        VALUES ($1,$2,$3,'password_reset',false,NOW() + INTERVAL '15 minutes',NOW())`,
       [generateId(), userId, otpHash]
     );
+    otpFailures.delete(`reset:${userId}`);
 
     await sendOTPEmail(String(email).trim().toLowerCase(), otp, 'password_reset');
 
@@ -608,14 +626,23 @@ router.post('/forgetPassword/verifyOTP', otpVerifyLimiter, async (req: Request, 
     // Compare the submitted OTP against each stored hash
     let matchedRow: any = null;
     for (const row of result.rows) {
-      const isMatch = await bcrypt.compare(otp, row.token);
+      const isMatch = await bcrypt.compare(String(otp), row.token);
       if (isMatch) { matchedRow = row; break; }
     }
 
     if (!matchedRow) {
+      if (recordOtpFailure(`reset:${result.rows[0].user_id}`)) {
+        await pool.query(
+          `UPDATE ${AUTH_TOKENS} SET is_used = true WHERE user_id = $1 AND token_type = 'password_reset' AND is_used = false`,
+          [result.rows[0].user_id]
+        );
+        res.status(400).json({ success: false, message: OTP_BURNED_MESSAGE });
+        return;
+      }
       res.status(400).json({ success: false, message: 'Invalid or expired OTP' });
       return;
     }
+    otpFailures.delete(`reset:${matchedRow.user_id}`);
 
     // Return a signed short-lived reset token instead of the raw OTP
     const resetToken = jwt.sign(
@@ -713,6 +740,7 @@ router.post('/verification/sendOTP', otpLimiter, async (req: Request, res: Respo
       [otpHash, normalizedEmail]
     );
     hasPending = updated.rows.length > 0;
+    if (hasPending) otpFailures.delete(`signup:${normalizedEmail}`);
   } catch (err) {
     logger.error('sendotp_db_error');
     res.status(500).json({ success: false, message: 'Server error' });
@@ -763,11 +791,21 @@ router.post('/verification/verifyOTP', otpVerifyLimiter, async (req: Request, re
     }
 
     const pending = pendingResult.rows[0];
-    const isMatch = await bcrypt.compare(otp, pending.otp_hash);
+    const isMatch = await bcrypt.compare(String(otp), pending.otp_hash);
     if (!isMatch) {
+      if (recordOtpFailure(`signup:${canonicalizeEmail(email)}`)) {
+        // Burn the code, keep the row live: Resend refreshes it. NOT by expiring
+        // it — an expired row may be taken over by a different password at
+        // /signup, so 5 wrong guesses would hand the signup to the guesser (W-N1).
+        const deadHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+        await pool.query(`UPDATE ${PENDING_SIGNUPS} SET otp_hash = $2 WHERE id = $1`, [pending.id, deadHash]);
+        res.status(400).json({ success: false, message: OTP_BURNED_MESSAGE });
+        return;
+      }
       res.status(400).json({ success: false, message: 'Invalid or expired OTP' });
       return;
     }
+    otpFailures.delete(`signup:${canonicalizeEmail(email)}`);
 
     // OTP is valid — create the verified user now, from the pending data.
     let user;

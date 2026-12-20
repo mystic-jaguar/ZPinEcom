@@ -128,8 +128,10 @@ describe('POST /auth/signup', () => {
     getDbMock().mockResolvedValueOnce({ rows: [] });
     // SELECT: mobile not owned by a verified account
     getDbMock().mockResolvedValueOnce({ rows: [] });
-    // UPSERT pending_signups
+    // SELECT live pending_signups row → none
     getDbMock().mockResolvedValueOnce({ rows: [] });
+    // INSERT pending_signups (fresh or expired row) RETURNING id
+    getDbMock().mockResolvedValueOnce({ rows: [{ id: 'PND0001' }] });
 
     const res = await request(app).post(`${BASE}/signup`).send(validBody);
     expect(res.status).toBe(201);
@@ -149,6 +151,47 @@ describe('POST /auth/signup', () => {
     const responseStr = JSON.stringify(res.body);
     expect(responseStr).not.toMatch(/"otp"\s*:/i);
     expect(responseStr).not.toMatch(/"token"\s*:\s*"\d{6}"/i);
+  });
+
+  // W-N1 twin: the website and this route write the SAME pending_signups table.
+  it('refuses to swap the password of a live pending signup (409, row untouched)', async () => {
+    const bcrypt = require('bcryptjs');
+    const { sendOTPEmail } = require('../utils/mailer');
+    sendOTPEmail.mockClear();
+    const victimHash = await bcrypt.hash('Victim1!pass', 4);
+    getDbMock().mockImplementation((sql: string) =>
+      Promise.resolve(/SELECT password_hash FROM pending_signups/i.test(sql) ? { rows: [{ password_hash: victimHash }] } : { rows: [] })
+    );
+    const res = await request(app).post(`${BASE}/signup`).send(validBody);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('SIGNUP_PENDING');
+    const sqls = getDbMock().mock.calls.map((c: any[]) => String(c[0]));
+    expect(sqls.some(s => /INSERT INTO pending_signups|UPDATE pending_signups/i.test(s))).toBe(false);
+    expect(sendOTPEmail).not.toHaveBeenCalled();
+  });
+
+  it('same password on a live pending signup refreshes the code; expired rows are the only overwrite', async () => {
+    const bcrypt = require('bcryptjs');
+    const ownHash = await bcrypt.hash(validBody.password, 4);
+    getDbMock().mockImplementation((sql: string) =>
+      Promise.resolve(
+        /SELECT password_hash FROM pending_signups/i.test(sql) ? { rows: [{ password_hash: ownHash }] }
+          : /UPDATE pending_signups/i.test(sql) ? { rows: [{ id: 'PND0001' }] }
+            : { rows: [] }
+      )
+    );
+    const res = await request(app).post(`${BASE}/signup`).send(validBody);
+    expect(res.status).toBe(201);
+    const sqls = getDbMock().mock.calls.map((c: any[]) => String(c[0]));
+    const update = sqls.find(s => /UPDATE pending_signups/i.test(s))!;
+    expect(update.split('WHERE')[0]).not.toMatch(/password_hash/i); // password never rewritten on a live row
+    expect(update).toMatch(/password_hash = \$5 AND expires_at > NOW\(\)/);
+
+    getDbMock().mockReset();
+    getDbMock().mockImplementation(() => Promise.resolve({ rows: [] }));
+    await request(app).post(`${BASE}/signup`).send(validBody);
+    const insert = getDbMock().mock.calls.map((c: any[]) => String(c[0])).find(s => /INSERT INTO pending_signups/i.test(s))!;
+    expect(insert).toMatch(/WHERE pending_signups\.expires_at <= NOW\(\)/);
   });
 });
 
@@ -393,6 +436,23 @@ describe('POST /auth/forgetPassword/sendOTP', () => {
 // ─── 1.6  POST /forgetPassword/verifyOTP ─────────────────────────────────────
 
 describe('POST /auth/forgetPassword/verifyOTP', () => {
+  it('E-N1: Gmail aliases share one counter; 5 misses burn the reset code', async () => {
+    const bcrypt = require('bcryptjs');
+    const hash = await bcrypt.hash('654321', 4);
+    getDbMock().mockImplementation((sql: string) =>
+      Promise.resolve(/FROM "?auth_tokens"?/i.test(sql) && /SELECT/i.test(sql)
+        ? { rows: [{ id: 'TKN0042', user_id: 'USR0042', token: hash }] } : { rows: [] })
+    );
+    const aliases = ['vic.tim@gmail.com', 'victim+1@gmail.com', 'VICTIM@googlemail.com', 'v.i.c.t.i.m@gmail.com', 'victim+x@gmail.com'];
+    const results = [];
+    for (const email of aliases) {
+      results.push(await request(app).post(`${BASE}/forgetPassword/verifyOTP`).send({ email, otp: '000000' }));
+    }
+    expect(results[4].body.message).toMatch(/too many incorrect/i);
+    const burn = getDbMock().mock.calls.find((c: any[]) => /UPDATE "?auth_tokens"? SET is_used = true WHERE user_id/i.test(String(c[0])));
+    expect(burn?.[1]).toEqual(['USR0042']);
+  });
+
   it('returns 400 when email or OTP is missing', async () => {
     const res = await request(app)
       .post(`${BASE}/forgetPassword/verifyOTP`)
@@ -505,6 +565,25 @@ describe('POST /auth/forgetPassword/resetPassword', () => {
 // ─── 1.8  POST /verification/verifyOTP ───────────────────────────────────────
 
 describe('POST /auth/verification/verifyOTP (email verification)', () => {
+  it('5 wrong codes burn the signup code but never expire the row (W-N1)', async () => {
+    const bcrypt = require('bcryptjs');
+    const hash = await bcrypt.hash('654321', 4);
+    getDbMock().mockImplementation((sql: string) =>
+      Promise.resolve(/SELECT \* FROM "?pending_signups"?/i.test(sql)
+        ? { rows: [{ id: 'PND0009', otp_hash: hash, email: 'burn@example.com' }] } : { rows: [] })
+    );
+    let last: any;
+    for (let i = 0; i < 5; i++) {
+      // Gmail-style aliases of other domains are not folded; same address each time.
+      last = await request(app).post(`${BASE}/verification/verifyOTP`).send({ email: 'burn@example.com', otp: '000000' });
+    }
+    expect(last.status).toBe(400);
+    expect(last.body.message).toMatch(/too many incorrect/i);
+    const sqls = getDbMock().mock.calls.map((c: any[]) => String(c[0]));
+    expect(sqls.some(s => /UPDATE "?pending_signups"? SET otp_hash/i.test(s))).toBe(true);
+    expect(sqls.some(s => /pending_signups.*expires_at = NOW\(\)/i.test(s))).toBe(false);
+  });
+
   it('returns 400 for invalid or expired OTP', async () => {
     getDbMock().mockResolvedValueOnce({ rows: [] }); // SELECT pending_signups
     const res = await request(app)

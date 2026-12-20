@@ -358,14 +358,32 @@ describe('account deletion', () => {
     expect(sqls.some(s => /DELETE FROM order_items/i.test(s))).toBe(false);
   });
 
-  it('legacy DELETE /me soft-deletes too (old installed builds)', async () => {
+  it('legacy DELETE /me is retired: 410, nothing deleted (E-N3)', async () => {
     routePool();
-    getClientMock().mockImplementation((sql: string) =>
-      Promise.resolve({ rows: /UPDATE "?users"?/i.test(sql) ? [{ id: 'USR0001' }] : [] })
-    );
     const res = await request(app).delete(`${BASE}/me`).set(bearerHeader(token));
-    expect(res.status).toBe(200);
-    expect(sqlsRun().some(s => /deleted_at = NOW\(\)/i.test(s))).toBe(true);
+    expect(res.status).toBe(410);
+    expect(res.body.code).toBe('USE_OTP_DELETION');
+    expect(sqlsRun().some(s => /deleted_at = NOW\(\)/i.test(s))).toBe(false);
+    expect(poolSqls().some(s => /UPDATE "?users"?/i.test(s))).toBe(false);
+  });
+
+  it('refuses a seller account at start and at confirm (E-N2, website IS_A_SELLER rule)', async () => {
+    routePool(sql =>
+      /FROM "?users"?/i.test(sql)
+        ? { rows: [{ ...liveUser, is_seller: true }] }
+        : /SELECT id, otp, attempts/i.test(sql)
+          ? { rows: [{ id: 1, otp: '123456', attempts: 0, expires_at: new Date(Date.now() + 60000) }] }
+          : null
+    );
+    const start = await request(app).post(`${BASE}/me/delete/start`).set(bearerHeader(token));
+    expect(start.status).toBe(409);
+    expect(start.body.blockers.map((b: any) => b.code)).toContain('IS_A_SELLER');
+    expect(sendOTPEmailMock).not.toHaveBeenCalled();
+
+    const confirm = await request(app).post(`${BASE}/me/delete/confirm`).set(bearerHeader(token)).send({ code: '123456' });
+    expect(confirm.status).toBe(409);
+    expect(confirm.body.blockers.map((b: any) => b.code)).toContain('IS_A_SELLER');
+    expect(sqlsRun().some(s => /deleted_at = NOW\(\)/i.test(s))).toBe(false);
   });
 
   it('refuses an account that is already scheduled for deletion', async () => {

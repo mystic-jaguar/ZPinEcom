@@ -293,7 +293,7 @@ const SETTLED_STATUSES = ['delivered', 'cancelled', 'returned'];
 /** The signed-in account, or null when the row is gone. */
 async function loadDeletableUser(userId: string) {
   const { rows } = await pool.query(
-    `SELECT id, name, email, deleted_at FROM ${USERS} WHERE id = $1`,
+    `SELECT id, name, email, deleted_at, is_seller FROM ${USERS} WHERE id = $1`,
     [userId]
   );
   return rows[0] || null;
@@ -303,18 +303,31 @@ async function loadDeletableUser(userId: string) {
  * Reasons this account cannot be closed yet, as a list so the UI can show all of
  * them at once instead of drip-feeding one blocker per attempt.
  */
-async function findBlockers(userId: string): Promise<{ code: string; message: string }[]> {
+async function findBlockers(user: { id: string; is_seller?: boolean }): Promise<{ code: string; message: string }[]> {
+  const blockers: { code: string; message: string }[] = [];
+  // A seller account is closed only from a seller surface, which checks the
+  // seller's open orders and pending payouts first. Same rule as the customer
+  // website's customer path (accountDeletionController.js IS_A_SELLER, audit E-N2):
+  // this customer-side check would otherwise strand orders and payouts in flight.
+  if (user.is_seller === true) {
+    blockers.push({
+      code: 'IS_A_SELLER',
+      message: 'This account also sells on ZPIN. Delete it from the ZPIN Seller app or seller website, so your open orders and payouts are checked first.',
+    });
+  }
   const { rows } = await pool.query(
     `SELECT COUNT(*)::int AS n FROM ${ORDERS}
       WHERE user_id = $1 AND LOWER(status) <> ALL($2::text[])`,
-    [userId, SETTLED_STATUSES]
+    [user.id, SETTLED_STATUSES]
   );
   const n = rows[0].n;
-  if (!n) return [];
-  return [{
-    code: 'OPEN_ORDERS',
-    message: `You have ${n} order${n === 1 ? '' : 's'} in progress. Wait until they are delivered or cancelled.`,
-  }];
+  if (n) {
+    blockers.push({
+      code: 'OPEN_ORDERS',
+      message: `You have ${n} order${n === 1 ? '' : 's'} in progress. Wait until they are delivered or cancelled.`,
+    });
+  }
+  return blockers;
 }
 
 /**
@@ -393,7 +406,7 @@ const startDeletionHandler = async (req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
-    const blockers = await findBlockers(user.id);
+    const blockers = await findBlockers(user);
     if (blockers.length) {
       res.status(409).json({ success: false, message: 'This account cannot be deleted yet.', blockers });
       return;
@@ -481,7 +494,7 @@ router.post('/me/delete/confirm', authenticate, async (req: AuthRequest, res: Re
       return;
     }
 
-    const blockers = await findBlockers(user.id);
+    const blockers = await findBlockers(user);
     if (blockers.length) {
       res.status(409).json({ success: false, message: 'This account cannot be deleted yet.', blockers });
       return;
@@ -510,34 +523,17 @@ router.post('/me/delete/confirm', authenticate, async (req: AuthRequest, res: Re
 });
 
 // ── DELETE /api/v1/users/me ───────────────────────────────────────────────────
-// Legacy, kept only for already-installed builds that call it with no OTP step.
-// It now performs the SAME soft delete as /me/delete/confirm rather than the old
-// immediate anonymisation, so an old client can no longer destroy an account
-// outright — the 30-day window applies to it too.
+// Retired (audit E-N3): it deleted with no emailed code and no blockers, so a
+// stolen access token could close an account mid-order. Only builds older than
+// dfbcda9 (2026-09-01) call it; they now get an error and must update. Use
+// POST /me/delete/{start,confirm}.
 
-router.delete('/me', authenticate, async (req: AuthRequest, res: Response): Promise<void> => {
-  try {
-    const user = await loadDeletableUser(req.userId!);
-    if (!user) {
-      res.status(404).json({ success: false, message: 'User not found' });
-      return;
-    }
-    if (user.deleted_at) {
-      // Already scheduled — an old client has no recovery UI, so report success.
-      res.json({ success: true, message: 'Account deleted' });
-      return;
-    }
-
-    const purgeAfter = await softDeleteAccount(user, req.body?.reason, String(req.ip || ''));
-    if (purgeAfter) {
-      await sendDeletionConfirmedEmail(normalizeEmail(user.email), purgeAfter).catch((e: any) =>
-        logger.error('deleteaccount_confirm_email_failed', { error: e?.message }));
-    }
-    res.json({ success: true, message: 'Account deleted' });
-  } catch (err) {
-    logger.error('deleteaccount_error', { error: (err as any)?.message ?? String(err) });
-    res.status(500).json({ success: false, message: 'Server error' });
-  }
+router.delete('/me', authenticate, (_req: AuthRequest, res: Response): void => {
+  res.status(410).json({
+    success: false,
+    code: 'USE_OTP_DELETION',
+    message: 'Please update the ZPIN app to delete your account. Deletion now needs a code sent to your email.',
+  });
 });
 
 // ── GET /api/v1/users/:id ─────────────────────────────────────────────────────

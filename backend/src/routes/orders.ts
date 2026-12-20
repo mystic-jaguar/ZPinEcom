@@ -12,7 +12,7 @@ import { raiseRefundClaim, readRefundSettlement, voidRefundClaim } from '../util
 import { notifyReturnTransition } from '../utils/returnNotify';
 import {
   parseReturnLines,
-  refundForLines,
+  refundForReturn,
   resolveReturnLines,
   tallyReturnedQuantities,
 } from '../utils/returnLines';
@@ -1086,7 +1086,8 @@ router.post('/:id/return', authenticate, async (req: AuthRequest, res: Response)
 
     // Verify the order belongs to this user and is delivered
     const orderResult = await client.query(
-      `SELECT id, status, final_amount, delivery_type, created_at
+      `SELECT id, status, final_amount, total_amount, shipping_amount, tax_amount, delivery_fee,
+              delivery_type, created_at
          FROM ${ORDERS} WHERE id = $1 AND user_id = $2 FOR UPDATE`,
       [req.params.id, req.userId]
     );
@@ -1167,10 +1168,11 @@ router.post('/:id/return', authenticate, async (req: AuthRequest, res: Response)
           // The amount owed on the return that already exists, not on this
           // request's selection — quoting final_amount here showed the customer
           // the whole order value for a single-item return.
-          refundAmount: refundForLines(
+          refundAmount: refundForReturn(
             resolveReturnLines(activeReturn.order_item_ids, orderItems),
+            order,
             withMarkup
-          ).total,
+          ),
           refundStatus: 'initiated',
           refundDisclaimer: RETURN_REFUND_DISCLAIMER,
         },
@@ -1265,7 +1267,14 @@ router.post('/:id/return', authenticate, async (req: AuthRequest, res: Response)
     // Refund only the units actually coming back. GST is refunded (recomputed at
     // the same 18% rate createOrder used); delivery_fee (the instant-delivery
     // charge) is never refunded, same policy as the trial keep/return flow.
-    const refundAmount = refundForLines(resolvedLines, withMarkup).total;
+    // The coupon discount is pro-rated off and the total capped at what was paid
+    // minus earlier returns (audit E-N4), so a refund can't exceed the payment.
+    const refundAmount = refundForReturn(
+      resolvedLines,
+      order,
+      withMarkup,
+      priorReturns.rows.map((r: any) => resolveReturnLines(r.order_item_ids, orderItems))
+    );
 
     // Persist the concrete lines, never the raw client payload — one canonical
     // shape ({id, quantity}) for every downstream reader.
@@ -1495,10 +1504,25 @@ router.patch('/:id/return-status', authenticate, async (req: AuthRequest, res: R
           [req.params.id]
         )
       ).rows;
-      const approvedRefund = refundForLines(
+      const money = (
+        await client.query(
+          `SELECT total_amount, shipping_amount, tax_amount, delivery_fee, final_amount FROM ${ORDERS} WHERE id = $1`,
+          [req.params.id]
+        )
+      ).rows[0];
+      const prior = (
+        await client.query(
+          `SELECT order_item_ids FROM ${RETURN_REQUESTS} WHERE order_id = $1 AND id <> $2 AND status <> 'rejected'`,
+          [req.params.id, currentReturn.id]
+        )
+      ).rows;
+      // Net of the coupon and capped at what was paid minus other returns (E-N4).
+      const approvedRefund = refundForReturn(
         resolveReturnLines(currentReturn.order_item_ids, orderItems),
-        withMarkup
-      ).total;
+        money,
+        withMarkup,
+        prior.map((r: any) => resolveReturnLines(r.order_item_ids, orderItems))
+      );
       await raiseRefundClaim(client, currentReturn.id, currentReturn.user_id, approvedRefund);
 
       await recordOrderStatus(
@@ -1971,7 +1995,8 @@ router.get('/:id/return-status', authenticate, async (req: AuthRequest, res: Res
   try {
 
     const orderResult = await pool.query(
-      `SELECT id, order_number, status, updated_at
+      `SELECT id, order_number, status, updated_at,
+              total_amount, shipping_amount, tax_amount, delivery_fee, final_amount
        FROM ${ORDERS}
        WHERE id = $1 AND user_id = $2`,
       [req.params.id, req.userId]
@@ -2006,7 +2031,7 @@ router.get('/:id/return-status', authenticate, async (req: AuthRequest, res: Res
       )
     ).rows;
     const lines = resolveReturnLines(rr.order_item_ids, orderItems);
-    const refund = refundForLines(lines, withMarkup);
+    const refund = { total: refundForReturn(lines, order, withMarkup) };
 
     res.json({
       success: true,

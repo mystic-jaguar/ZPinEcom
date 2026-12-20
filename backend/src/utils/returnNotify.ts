@@ -2,7 +2,7 @@ import { pool } from '../db';
 import { generateId } from './id';
 import { sendPush } from './push';
 import { logger } from './logger';
-import { resolveReturnLines, refundForLines } from './returnLines';
+import { resolveReturnLines, refundForReturn } from './returnLines';
 import { withMarkup } from './pricing';
 
 /**
@@ -105,7 +105,13 @@ async function refundText(orderId: string): Promise<string> {
     const items = (
       await pool.query(`SELECT id, price, quantity FROM order_items WHERE order_id = $1`, [orderId])
     ).rows;
-    const total = refundForLines(resolveReturnLines(rows[0].order_item_ids, items), withMarkup).total;
+    const money = (
+      await pool.query(
+        `SELECT total_amount, shipping_amount, tax_amount, delivery_fee, final_amount FROM orders WHERE id = $1`,
+        [orderId]
+      )
+    ).rows[0];
+    const total = refundForReturn(resolveReturnLines(rows[0].order_item_ids, items), money, withMarkup);
     return total > 0 ? `₹${total.toLocaleString('en-IN')}` : '';
   } catch {
     return '';

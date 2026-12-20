@@ -122,3 +122,53 @@ export function refundForLines(
   const tax = Math.round(subtotal * taxRate);
   return { subtotal, tax, total: subtotal + tax };
 }
+
+/** The orders columns refundForReturn reads. */
+export type OrderMoney = {
+  total_amount?: number | string | null;
+  shipping_amount?: number | string | null;
+  tax_amount?: number | string | null;
+  delivery_fee?: number | string | null;
+  final_amount?: number | string | null;
+};
+
+/**
+ * What a return is actually worth to the customer (audit E-N4 / W10). Verbatim
+ * port of website-customer/backend/utils/returnLines.js refundForReturn — both
+ * surfaces must quote and claim the same figure for the same return.
+ *
+ * refundForLines prices the units at full value, but a coupon was taken off the
+ * order, so on its own it refunds more than was paid (₹1000 item, ₹500 coupon,
+ * paid ₹680 → ₹1180). The coupon discount is implicit in final_amount (same
+ * derivation as the trial keep/return flow in routes/orders.ts) and is pro-rated
+ * by the lines' share of the order subtotal. The result is capped at what was
+ * paid for goods (final_amount less shipping and the Instant fee, both never
+ * refunded) minus what earlier returns on this order are worth.
+ *
+ * `order` = the orders row: total_amount (pre-tax subtotal), shipping_amount,
+ * tax_amount, delivery_fee, final_amount. `priorLineSets` = resolved lines of
+ * every earlier non-rejected return on the same order.
+ */
+export function refundForReturn(
+  lines: ResolvedReturnLine[],
+  order: OrderMoney | null | undefined,
+  priceOf: (vendorPrice: any) => number,
+  priorLineSets: ResolvedReturnLine[][] = [],
+  taxRate = 0.18
+): number {
+  const round2 = (x: number) => Math.round(x * 100) / 100;
+  const n = (v: unknown) => Number(v) || 0;
+  const subtotal = n(order?.total_amount);
+  const shipping = n(order?.shipping_amount);
+  const fee = n(order?.delivery_fee);
+  const final = n(order?.final_amount);
+  const discount = Math.max(0, round2(subtotal + shipping + n(order?.tax_amount) + fee - final));
+  const worth = (ls: ResolvedReturnLine[]) => {
+    const r = refundForLines(ls, priceOf, taxRate);
+    const share = subtotal > 0 ? Math.min(1, r.subtotal / subtotal) : 0;
+    return Math.max(0, round2(r.total - discount * share));
+  };
+  const prior = priorLineSets.reduce((s, ls) => s + worth(ls), 0);
+  const left = Math.max(0, round2(final - shipping - fee - prior));
+  return Math.min(worth(lines), left);
+}
