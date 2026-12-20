@@ -232,6 +232,14 @@ router.post('/signup', signupLimiter, async (req: Request, res: Response): Promi
     return;
   }
 
+  // Same username rule as profile edit (users.ts). No '@' means a username can
+  // never equal somebody else's email and shadow their login (audit E-N7).
+  if (userName !== undefined && userName !== null && userName !== ''
+      && (typeof userName !== 'string' || !/^[A-Za-z0-9_.]{3,30}$/.test(userName))) {
+    res.status(400).json({ success: false, message: 'Username must be 3–30 letters, digits, dots or underscores' });
+    return;
+  }
+
   // Same name/mobile rules as the customer website (authController.js validateName +
   // profile mobile) — an app account that breaks them can never re-save its web profile.
   const trimmedName = String(name).trim();
@@ -365,7 +373,9 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
 
   try {
     const result = await pool.query(
-      `SELECT * FROM ${USERS} WHERE email = ANY($1::text[]) OR user_name = $2`,
+      // Email match wins over a username that happens to equal it (audit E-N7).
+      `SELECT * FROM ${USERS} WHERE email = ANY($1::text[]) OR user_name = $2
+        ORDER BY (email = ANY($1::text[])) DESC LIMIT 1`,
       [emailCandidates(email), String(email).trim().toLowerCase()]
     );
 

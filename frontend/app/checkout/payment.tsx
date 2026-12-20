@@ -28,6 +28,9 @@ export default function CheckoutPaymentScreen() {
     const [showSuccessModal, setShowSuccessModal] = useState(false);
     const [orderError, setOrderError] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    // State updates are async, so a fast double tap reads isSubmitting=false twice
+    // and places two orders (audit E-N8). The ref flips synchronously.
+    const submittingRef = React.useRef(false);
     const [confirmedFinalAmount, setConfirmedFinalAmount] = useState<number | null>(null);
 
     React.useEffect(() => { setLastStep(3); }, []);
@@ -66,11 +69,12 @@ export default function CheckoutPaymentScreen() {
     const finalTotal = confirmedFinalAmount ?? estimatedTotal;
 
     const handleConfirm = async () => {
-        if (selectedItems.length === 0 || !selectedAddressId || isSubmitting) return;
+        if (selectedItems.length === 0 || !selectedAddressId || submittingRef.current) return;
         if (!selectedPaymentMethod) {
             setOrderError('Please select a payment method to continue.');
             return;
         }
+        submittingRef.current = true;
         setIsSubmitting(true);
 
         const isRazorpayMethod = ['net_banking', 'google_pay', 'phone_pe', 'upi', 'card'].includes(selectedPaymentMethod || '');
@@ -194,6 +198,7 @@ export default function CheckoutPaymentScreen() {
                 setOrderError(isCancelled ? 'Payment was cancelled. Please try again.' : (error.message || 'Payment failed. Please try again.'));
             }
         } finally {
+            submittingRef.current = false;
             setIsSubmitting(false);
         }
     };

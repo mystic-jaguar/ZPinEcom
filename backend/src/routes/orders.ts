@@ -462,6 +462,9 @@ router.post('/', authenticate, orderCreateLimiter, async (req: AuthRequest, res:
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // One checkout per customer at a time (audit E-N8): a double tap's second
+    // request waits here, then the duplicate check below sees the first order.
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('checkout:' || $1::text))`, [req.userId]);
 
     let cartResult = await client.query(
       `SELECT ci.*, p.price, p.product_name, p.user_id as seller_id,
@@ -670,6 +673,7 @@ router.post('/', authenticate, orderCreateLimiter, async (req: AuthRequest, res:
           `SELECT * FROM coupons
            WHERE UPPER(code) = $1
              AND is_active = true
+             AND (valid_from IS NULL OR valid_from <= NOW())
              AND (valid_until IS NULL OR valid_until > NOW())
              AND (usage_limit IS NULL OR usage_count < usage_limit)`,
           [couponCode]
@@ -694,6 +698,15 @@ router.post('/', authenticate, orderCreateLimiter, async (req: AuthRequest, res:
     }
     couponDiscount = Math.max(0, couponDiscount);
     const finalAmount = Math.max(0, totalAmount + shippingAmount + taxAmount + deliveryFee - couponDiscount);
+
+    // Double submit (audit E-N8): the same cart at the same total placed by this
+    // customer seconds ago is one order, not two. Hand back the first one.
+    const dup = await findDuplicateCheckout(client, req.userId!, cartResult.rows, finalAmount);
+    if (dup) {
+      await client.query('ROLLBACK');
+      res.status(200).json({ success: true, duplicate: true, message: 'Order already placed', data: dup });
+      return;
+    }
     // ── Multi-seller split ──────────────────────────────────────────────────
     // A cart may contain products from several sellers. Each seller's parcel is
     // its own fulfillment (own seller_id + delivery lifecycle), so we create one
@@ -877,6 +890,7 @@ router.post('/', authenticate, orderCreateLimiter, async (req: AuthRequest, res:
         `UPDATE coupons SET usage_count = usage_count + 1, updated_at = NOW()
          WHERE UPPER(code) = $1
            AND is_active = true
+           AND (valid_from IS NULL OR valid_from <= NOW())
            AND (valid_until IS NULL OR valid_until > NOW())
            AND (usage_limit IS NULL OR usage_count < usage_limit)
          RETURNING id`,
@@ -1039,6 +1053,49 @@ router.post('/', authenticate, orderCreateLimiter, async (req: AuthRequest, res:
   }
 });
 
+// Seconds within which an identical checkout counts as a double submit.
+const DUPLICATE_CHECKOUT_WINDOW_S = 15;
+
+const lineKey = (productId: any, variant: any, quantity: any) =>
+  `${String(productId)}|${variant ?? ''}|${Number(quantity)}`;
+
+/**
+ * A live (not cancelled) checkout by this user in the last few seconds with the
+ * exact same lines and group total, shaped like POST /orders' `data`; else null.
+ * created_at is written IST-naive, so compare against the same clock.
+ */
+export async function findDuplicateCheckout(client: any, userId: string, cartRows: any[], finalAmount: number): Promise<any | null> {
+  const { rows } = await client.query(
+    `SELECT o.id, o.group_id, o.final_amount, o.status,
+            COALESCE(json_agg(json_build_object('p', oi.product_id, 'v', oi.variant, 'q', oi.quantity))
+              FILTER (WHERE oi.id IS NOT NULL), '[]') AS lines
+       FROM ${ORDERS} o
+       LEFT JOIN ${ORDER_ITEMS} oi ON oi.order_id = o.id
+      WHERE o.user_id = $1 AND o.status <> 'cancelled'
+        AND o.created_at > (NOW() AT TIME ZONE 'Asia/Kolkata') - make_interval(secs => $2)
+      GROUP BY o.id`,
+    [userId, DUPLICATE_CHECKOUT_WINDOW_S]
+  );
+  if (rows.length === 0) return null;
+  const want = cartRows.map((r) => lineKey(r.product_id, r.variant || null, r.quantity)).sort().join(',');
+  const groups = new Map<string, any[]>();
+  for (const r of rows) {
+    const g = String(r.group_id ?? r.id);
+    (groups.get(g) ?? groups.set(g, []).get(g)!).push(r);
+  }
+  for (const [groupId, subs] of groups) {
+    const have = subs.flatMap((o) => (o.lines || []).map((l: any) => lineKey(l.p, l.v || null, l.q))).sort().join(',');
+    const total = Math.round(subs.reduce((t, o) => t + Number(o.final_amount), 0) * 100);
+    if (have !== want || total !== Math.round(finalAmount * 100)) continue;
+    const primary = subs.find((o) => String(o.id) === groupId) ?? subs[0];
+    return {
+      order: { id: primary.id, orderNumber: `ZP-${groupId}`, finalAmount: total / 100, status: primary.status, groupId },
+      orders: subs.map((o) => ({ id: o.id, orderNumber: `ZP-${o.id}`, finalAmount: Number(o.final_amount), groupId })),
+    };
+  }
+  return null;
+}
+
 // Put units back in the SAME place checkout took them from: the product total
 // AND, where the line carried a size, that size's own count. Every path that
 // returns stock to the shelf (cancel, refund, return-to-seller, reclaim, trial
@@ -1056,7 +1113,9 @@ async function restockLine(client: any, productId: string | null, quantity: numb
            ELSE size_quantities
          END,
          quantity = quantity + $1,
-         in_stock = true,
+         -- Only undo the automatic sold-out flip (quantity hit 0). A product the
+         -- seller switched off with stock left stays off (audit W-N7/V-N4).
+         in_stock = CASE WHEN quantity <= 0 THEN true ELSE in_stock END,
          updated_at = NOW()
      WHERE id = $2`,
     [qty, productId, variant || null]
@@ -1841,7 +1900,7 @@ router.patch('/:id/delivery-return', authenticate, async (req: AuthRequest, res:
     // same moment, must not both restock. The status guard below then rejects
     // whichever one arrives second.
     const orderResult = await client.query(
-      `SELECT id, order_number, status, user_id, seller_id, delivery_type,
+      `SELECT id, order_number, status, user_id, seller_id, delivery_type, delivery_status,
               payment_status, payment_method, final_amount, total_amount
        FROM ${ORDERS}
        WHERE id = $1
@@ -1883,6 +1942,13 @@ router.patch('/:id/delivery-return', authenticate, async (req: AuthRequest, res:
           ? 'This order has already been returned to the seller'
           : 'Only a failed delivery can be returned to the seller',
       });
+      return;
+    }
+    // A seller confirms goods that are actually on their way back (audit E-N5):
+    // the partner must have started the return leg, same rule as the vendor app.
+    if (actorRole === 'seller' && order.delivery_status !== 'returned') {
+      await client.query('ROLLBACK');
+      res.status(409).json({ success: false, message: 'This order is not on its way back to you yet.' });
       return;
     }
 

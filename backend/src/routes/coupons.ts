@@ -5,7 +5,8 @@ import { couponLimiter } from '../middleware/rateLimits';
 import { cacheGet, cacheSet } from '../utils/redis';
 import { logger } from '../utils/logger';
 
-const COUPON_CACHE_KEY = 'coupons:all';
+// v2: rows now carry startDate (valid_from); old cached rows lacked it.
+const COUPON_CACHE_KEY = 'coupons:all:v2';
 const TTL_COUPONS = 3600; // 1h
 
 const router = Router();
@@ -16,6 +17,8 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
   const withStatus = (rows: any[]) => ({
     success: true,
     data: rows
+      // A coupon whose valid_from is still ahead is not offered yet (audit W-N8).
+      .filter((c: any) => !c.startDate || new Date(c.startDate).getTime() <= Date.now())
       .map((c: any) => {
         const expired = c.expiryDate !== null && new Date(c.expiryDate).getTime() <= Date.now();
         const usedUp = c.usageLimit !== null && c.usageCount >= c.usageLimit;
@@ -30,7 +33,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
   try {
     const result = await pool.query(`
       SELECT id, code, description, discount_type, discount_value,
-             min_order_amount, max_discount_amount, valid_until, usage_limit, usage_count,
+             min_order_amount, max_discount_amount, valid_from, valid_until, usage_limit, usage_count,
              is_active
       FROM coupons
       WHERE is_active = true
@@ -48,6 +51,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         minOrderValue: Number(r.min_order_amount),
         maxDiscount: r.max_discount_amount ? Number(r.max_discount_amount) : null,
         expiryDate: r.valid_until,
+        startDate: r.valid_from,
         usageLimit: r.usage_limit,
         usageCount: r.usage_count,
       };
@@ -77,6 +81,7 @@ router.post('/validate', authenticate, couponLimiter, async (req: AuthRequest, r
       FROM coupons
       WHERE UPPER(code) = UPPER($1)
         AND is_active = true
+        AND (valid_from IS NULL OR valid_from <= NOW())
         AND (valid_until IS NULL OR valid_until > NOW())
         AND (usage_limit IS NULL OR usage_count < usage_limit)
     `, [code]);
