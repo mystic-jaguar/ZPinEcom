@@ -2,7 +2,7 @@
   "expo": {
     "name": "ZPIN",
     "slug": "zpin",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/images/app_icon_1024.png",
     "scheme": "zpinecom",
@@ -13,7 +13,7 @@
     },
     "updates": {
       "url": "https://u.expo.dev/e71bc344-7fa9-4436-aaeb-8aaf1ac044ec",
-      "enabled": false,
+      "enabled": true,
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0,
       "requestHeaders": {
