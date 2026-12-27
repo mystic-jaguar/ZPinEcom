@@ -39,7 +39,7 @@ Information collected automatically:
 
 - Location (only with your permission). If you are not signed in, or have no saved address, the Platform asks for your device location to find your pincode so we can show products from sellers who deliver to your area. In the app, your device converts the location into a pincode. On the website, your browser location is converted into an address using OpenStreetMap's Nominatim service. Approximate coordinates may be sent with a product request to show nearby categories, but we do not save your GPS location to your account. On the website you can also use "Use current location" to pre-fill an address form; nothing is filled in unless you tap it.
 - Push notification token: if you allow notifications in the app, we store a device push token so we can send order and account updates.
-- Technical data: IP address, device and browser type, and app version, which our servers receive with every request and use for security, rate-limiting and troubleshooting.
+- Technical data: IP address, device and browser type, and app version, which our servers receive with every request and use for security, rate-limiting and troubleshooting. If the app or website crashes, it also sends us an error report: what failed, on which screen, and the app and device version.
 
 Information kept only on your device: recent searches and recently viewed products are stored in the app's local storage (or your browser's local storage on the website) and are not sent to us as a history. Your recent search terms may be sent with a request for personalised recommendations.
 
@@ -82,13 +82,18 @@ The website stores your sign-in session, cart, wishlist and preferences in your 
 
 7. HOW LONG WE KEEP IT
 
-We keep your account data while your account is active. Order, payment, return and refund records are kept for as long as required for tax, accounting and legal purposes, including after an account is deleted.
+We keep your account data while your account is active. After you delete your account we keep only what the law asks for, separately from our live systems, and we do not use it for marketing or anything else:
+
+- Registration details (name, username, email address and mobile number): 180 days from the day you delete your account, as the Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021 require. They are stored encrypted and then deleted.
+- Order, invoice, payment, return and refund records, including the delivery address on each order: 8 financial years after the year of the order, as tax and company law requires.
+- Security and server logs, such as IP addresses and the pages requested: 180 days.
+- Anything needed for an open dispute, investigation or court case: until it ends, and for as long after that as the law requires.
 
 8. DELETING YOUR ACCOUNT
 
 You can delete your account yourself: in the app under Profile > Help Centre > Delete account, or on the website at www.zpinservices.com/delete-account. We email you a one-time code to confirm. Once confirmed, your account is closed and you are signed out.
 
-For 30 days the account can be restored by contacting us. After 30 days it is permanently anonymised: your name, email, username, mobile number, password, Google link, profile photo, date of birth and gender are removed, and your saved addresses, cart, wishlist, notifications and sign-in sessions are erased. Order records (including the delivery address on each order) are kept for legal and tax purposes, and reviews you posted may remain on the Platform without your name.
+For 30 days the account can be restored by contacting us. After 30 days it can no longer be restored: your password, Google or Apple link, profile photo, date of birth, gender, saved addresses, cart, wishlist, notifications and sign-in sessions are erased, and your name, username, email and mobile number are removed from our live systems. Those four registration details are kept encrypted until day 180 and then deleted, as described in "How long we keep it". Order records are kept as described there, and reviews you posted may remain on the Platform without your name.
 
 9. YOUR RIGHTS
 

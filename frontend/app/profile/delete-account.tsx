@@ -136,8 +136,10 @@ export default function DeleteAccountScreen() {
                         <Text style={styles.warnText}>
                             Deleting closes your account and signs you out everywhere. You have {recoveryDays} days to
                             change your mind — contact support before then and we restore it exactly as it was. After
-                            that, your profile, addresses, cart, wishlist, reviews and wallet are permanently erased.
-                            Order and invoice records are kept in anonymised form as the law requires.
+                            that it cannot be restored: your profile, addresses, cart, wishlist and sign-in details are
+                            erased. As Indian law requires, your name, username, email and mobile number are kept
+                            encrypted for 180 days and then deleted, and order and invoice records are kept for the
+                            period tax law sets.
                         </Text>
                     </View>
 

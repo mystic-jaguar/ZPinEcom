@@ -196,8 +196,9 @@ export async function sendDeletionConfirmedEmail(toEmail: string, purgeAfter: Da
         <p style="color:#64748b">Your ZPIN account has been closed and you have been signed out everywhere.</p>
         <p style="color:#64748b"><strong style="color:#1a1a1a">You have until ${when}</strong> to change your mind.
            Contact support before that date and we can restore the account exactly as it was.</p>
-        <p style="color:#64748b">After ${when} your personal details are permanently erased and the account cannot be
-           recovered. Order and tax records are retained in anonymised form as Indian law requires.</p>
+        <p style="color:#64748b">After ${when} the account cannot be restored and your saved details are erased. Your name, username,
+           email and mobile number are kept encrypted until 180 days after closing, as Indian law requires, and then
+           deleted. Order and tax records are kept for the period the law sets.</p>
       </div>
     `,
   });
