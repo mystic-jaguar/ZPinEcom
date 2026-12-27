@@ -3,6 +3,7 @@ import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { TouchableOpacity, View } from 'react-native';
 import { Text } from '../ui/ScaledText';
 import { createStyles } from '../../constants/theme';
+import { reportError } from '../../utils/rejectionHandler';
 
 interface Props {
     children: ReactNode;
@@ -31,6 +32,7 @@ class ErrorBoundary extends Component<Props, State> {
 
     componentDidCatch(error: Error, errorInfo: ErrorInfo) {
         console.error('ErrorBoundary caught an error:', error, errorInfo);
+        reportError(error, 'screen crash', errorInfo.componentStack ?? '');
     }
 
     handleReset = () => {

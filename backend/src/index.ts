@@ -7,7 +7,7 @@ import { pool } from './db';
 import { httpsRedirect } from './middleware/httpsRedirect';
 import { inputSanitizer } from './middleware/inputSanitizer';
 import { globalLimiter } from './middleware/rateLimits';
-import { requestLogger } from './middleware/requestLogger';
+import { clientLog, clientLogLimiter, requestLogger } from './middleware/requestLogger';
 import authRoutes from './routes/auth';
 import cartRoutes from './routes/cart';
 import couponRoutes from './routes/coupons';
@@ -94,6 +94,7 @@ app.use(express.urlencoded({ extended: true, limit: '50kb' }));
 app.use(inputSanitizer);
 
 // ─── Routes ─────────────────────────────────────────────────────────────────
+app.post('/api/v1/client-log', clientLogLimiter, clientLog);
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/products', productRoutes);
