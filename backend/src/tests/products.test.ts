@@ -11,7 +11,7 @@ const BASE = '/api/v1/products';
 jest.mock('../db', () => {
   const mockQuery = jest.fn();
   return {
-    pool: { query: mockQuery },
+    pool: { query: require('./setup/dbMock').withSession(mockQuery) },
     __mockQuery: mockQuery,
   };
 });
@@ -238,10 +238,12 @@ describe('Product Reviews', () => {
             is_verified_purchase: true,
           }],
         })
-        .mockResolvedValueOnce({ rows: [{ count: '1' }] }); // COUNT
+        .mockResolvedValueOnce({ rows: [{ count: '1' }] })  // COUNT
+        .mockResolvedValueOnce({ rows: [{ rating: 5, count: 1 }] }); // star bars
 
       const res = await request(app).get(`${BASE}/${uuid}/reviews`);
       expect(res.status).toBe(200);
+      expect(res.body.ratingCounts['5']).toBe(1);
       expect(res.body.data).toHaveLength(1);
       expect(res.body.data[0].isVerifiedPurchase).toBe(true);
     });
@@ -250,7 +252,8 @@ describe('Product Reviews', () => {
       getDbMock()
         .mockResolvedValueOnce({ rows: [{ id: uuid }] })   // resolveProductUUID
         .mockResolvedValueOnce({ rows: [] })                // SELECT reviews (empty)
-        .mockResolvedValueOnce({ rows: [{ count: '0' }] }); // COUNT
+        .mockResolvedValueOnce({ rows: [{ count: '0' }] })  // COUNT
+        .mockResolvedValueOnce({ rows: [] });               // star bars
 
       const res = await request(app).get(`${BASE}/${uuid}/reviews`);
       expect(res.status).toBe(200);

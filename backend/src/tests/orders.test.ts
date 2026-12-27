@@ -22,7 +22,7 @@ jest.mock('../db', () => {
   };
   return {
     pool: {
-      query: mockQuery,
+      query: require('./setup/dbMock').withSession(mockQuery),
       connect: jest.fn().mockResolvedValue(mockClient),
     },
     __mockQuery: mockQuery,
@@ -61,7 +61,7 @@ beforeEach(() => getDbMock().mockReset());
 const mockAddress = {
   id: addressId, user_id: 'USR0001', name: 'Test User',
   phone: '9876543210', address_line1: '123 Main St', address_line2: '',
-  city: 'Mumbai', state: 'Maharashtra', pincode: '400001',
+  city: 'Pune', state: 'Maharashtra', pincode: '411001',
   country: 'India', landmark: '', label: 'Home', is_default: true,
 };
 
@@ -75,6 +75,12 @@ const mockOrder = {
   created_at: new Date(), updated_at: new Date(), items: [],
 };
 
+// The read routes first run two housekeeping sweeps, so answer by query, not by order.
+const mockOrderQueries = (orders: any[]) => getDbMock().mockImplementation((sql: string) => Promise.resolve({
+  rows: /SELECT COUNT\(\*\)/.test(sql) ? [{ count: String(orders.length) }]
+    : /SELECT o\.\*/.test(sql) && /o\.user_id = \$[12]/.test(sql) ? orders : [],
+}));
+
 // ─── GET /orders ───────────────────────────────────────────────────────────────
 
 describe('GET /orders', () => {
@@ -84,20 +90,17 @@ describe('GET /orders', () => {
   });
 
   it('returns 200 with paginated order list', async () => {
-    getDbMock()
-      .mockResolvedValueOnce({ rows: [{ count: '1' }] })
-      .mockResolvedValueOnce({ rows: [mockOrder] });
+    mockOrderQueries([mockOrder]);
 
     const res = await request(app).get(BASE).set(bearerHeader(custToken));
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(res.body.pagination).toBeDefined();
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.pagination.totalItems).toBe(1);
   });
 
   it('returns empty state when user has no orders', async () => {
-    getDbMock()
-      .mockResolvedValueOnce({ rows: [{ count: '0' }] })
-      .mockResolvedValueOnce({ rows: [] });
+    mockOrderQueries([]);
 
     const res = await request(app).get(BASE).set(bearerHeader(custToken));
     expect(res.status).toBe(200);
@@ -109,13 +112,13 @@ describe('GET /orders', () => {
 
 describe('GET /orders/:id', () => {
   it('returns 404 for non-existent order', async () => {
-    getDbMock().mockResolvedValueOnce({ rows: [] });
+    mockOrderQueries([]);
     const res = await request(app).get(`${BASE}/NOPE`).set(bearerHeader(custToken));
     expect(res.status).toBe(404);
   });
 
   it('returns 200 with order details', async () => {
-    getDbMock().mockResolvedValueOnce({ rows: [mockOrder] });
+    mockOrderQueries([mockOrder]);
     const res = await request(app).get(`${BASE}/${orderId}`).set(bearerHeader(custToken));
     expect(res.status).toBe(200);
     expect(res.body.data.order.orderNumber).toBe('ZP-ORD0001');
@@ -153,8 +156,8 @@ describe('GET /orders/:id/track', () => {
     let callCount = 0;
     db.__mockQuery.mockImplementation((sql: string) => {
       callCount++;
-      // Order lookup query contains WHERE id = $1 AND user_id = $2
-      if (sql.includes('WHERE id = $1 AND user_id = $2') && sql.includes('"orders"')) {
+      // Order lookup query contains WHERE o.id = $1 AND o.user_id = $2
+      if (sql.includes('WHERE o.id = $1 AND o.user_id = $2') && sql.includes('"orders"')) {
         return Promise.resolve({
           rows: [{
             id: orderId, order_number: 'ZP-ORD0001', status: 'shipped',
@@ -609,7 +612,7 @@ describe('PATCH /orders/:id/return-status', () => {
         return Promise.resolve({ rows: [{ status_history: [{ status }] }] });
       }
       // The line items the refund step prices and puts back into stock.
-      if (/SELECT id, product_id, price, quantity FROM\s+"order_items"/i.test(sql)) {
+      if (/SELECT id, product_id, price, quantity, variant FROM\s+"order_items"/i.test(sql)) {
         return Promise.resolve({
           rows: [{ id: 'OI1', product_id: productUuid, price: '100.00', quantity: 2 }],
         });

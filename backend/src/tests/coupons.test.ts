@@ -12,7 +12,7 @@ const token = makeAccessToken('USR0001');
 jest.mock('../db', () => {
   const mockQuery = jest.fn();
   return {
-    pool: { query: mockQuery },
+    pool: { query: require('./setup/dbMock').withSession(mockQuery) },
     __mockQuery: mockQuery,
   };
 });
@@ -26,7 +26,8 @@ jest.mock('../utils/redis', () => ({
 
 const getDbMock = () => require('../db').__mockQuery as jest.Mock;
 
-beforeEach(() => getDbMock().mockReset());
+// Unqueued queries find nothing: here that is the "already used this coupon?" lookup.
+beforeEach(() => getDbMock().mockReset().mockResolvedValue({ rows: [] }));
 
 // ─── GET /coupons ─────────────────────────────────────────────────────────────
 
@@ -163,6 +164,14 @@ describe('POST /coupons/validate', () => {
       .send({ code: 'PCT10', orderTotal: 1000 });
     expect(res.status).toBe(200);
     expect(res.body.data.discount).toBe(100); // 10% of 1000
+  });
+
+  it('refuses a coupon this customer has already used', async () => {
+    getDbMock()
+      .mockResolvedValueOnce({ rows: [{ id: 'CPN0001', code: 'SAVE50', discount_type: 'fixed', discount_value: '50', min_order_amount: '0' }] })
+      .mockResolvedValueOnce({ rows: [{ '?column?': 1 }] }); // redeemed before
+    const res = await request(app).post(`${BASE}/validate`).set(bearerHeader(token)).send({ code: 'SAVE50', orderTotal: 500 });
+    expect(res.status).toBe(409);
   });
 
   it('caps percentage discount at max_discount_amount', async () => {

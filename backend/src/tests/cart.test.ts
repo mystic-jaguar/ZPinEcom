@@ -13,7 +13,7 @@ const token = makeAccessToken('USR0001');
 jest.mock('../db', () => {
   const mockQuery = jest.fn();
   return {
-    pool: { query: mockQuery },
+    pool: { query: require('./setup/dbMock').withSession(mockQuery) },
     __mockQuery: mockQuery,
   };
 });
@@ -215,7 +215,7 @@ describe('POST /cart', () => {
   });
 
   it('auto-increments quantity when item already in cart', async () => {
-    getDbMock().mockResolvedValueOnce({ rows: [{ price: '499', in_stock: true }] }); // product
+    getDbMock().mockResolvedValueOnce({ rows: [{ price: '499', in_stock: true, quantity: 10 }] }); // product
     getDbMock().mockResolvedValueOnce({ rows: [{ id: 'CRT0001' }] }); // existing cart item
     getDbMock().mockResolvedValueOnce({ rows: [] }); // UPDATE
 
@@ -231,7 +231,7 @@ describe('POST /cart', () => {
   });
 
   it('creates new cart item and captures price_at_add', async () => {
-    getDbMock().mockResolvedValueOnce({ rows: [{ price: '499', in_stock: true }] }); // product
+    getDbMock().mockResolvedValueOnce({ rows: [{ price: '499', in_stock: true, quantity: 10 }] }); // product
     getDbMock().mockResolvedValueOnce({ rows: [] }); // no existing item
     getDbMock().mockResolvedValueOnce({ rows: [] }); // INSERT
 
@@ -263,13 +263,24 @@ describe('PUT /cart/:productId', () => {
   });
 
   it('updates quantity successfully', async () => {
-    getDbMock().mockResolvedValueOnce({ rows: [{ id: 'CRT0001' }] });
+    getDbMock().mockResolvedValueOnce({ rows: [{ quantity: 10, size_quantities: null }] }); // stock
+    getDbMock().mockResolvedValueOnce({ rows: [{ id: 'CRT0001' }] }); // UPDATE
     const res = await request(app)
       .put(`${CART_BASE}/${uuid}`)
       .set(bearerHeader(token))
       .send({ quantity: 5 });
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
+  });
+});
+
+describe('cart never holds more than the seller has', () => {
+  it('refuses to add past the stock, counting what is already in the cart', async () => {
+    getDbMock().mockResolvedValueOnce({ rows: [{ price: '499', in_stock: true, quantity: 3 }] }); // product
+    getDbMock().mockResolvedValueOnce({ rows: [{ id: 'CRT0001', quantity: 2 }] }); // already 2 in the cart
+    const res = await request(app).post(CART_BASE).set(bearerHeader(token)).send({ productId: uuid, quantity: 2 });
+    expect(res.status).toBe(400);
+    expect(res.body.availableStock).toBe(3);
   });
 });
 

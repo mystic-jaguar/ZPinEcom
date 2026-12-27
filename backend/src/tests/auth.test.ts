@@ -26,7 +26,7 @@ jest.mock('../db', () => {
   const mockQuery = jest.fn();
   return {
     pool: {
-      query: mockQuery,
+      query: require('./setup/dbMock').withSession(mockQuery),
       connect: jest.fn().mockResolvedValue({
         query: mockQuery,
         release: jest.fn(),
@@ -416,7 +416,7 @@ describe('POST /auth/forgetPassword/sendOTP', () => {
     const { sendOTPEmail } = require('../utils/mailer');
     sendOTPEmail.mockClear();
 
-    getDbMock().mockResolvedValueOnce({ rows: [{ id: 'USR0001' }] }); // user found
+    getDbMock().mockResolvedValueOnce({ rows: [{ id: 'USR0001', password_hash: 'x' }] }); // user found, has a password
     getDbMock().mockResolvedValueOnce({ rows: [] }); // DELETE old OTP
     getDbMock().mockResolvedValueOnce({ rows: [] }); // INSERT hashed OTP
 

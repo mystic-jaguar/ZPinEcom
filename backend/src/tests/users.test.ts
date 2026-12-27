@@ -4,6 +4,7 @@
  */
 import request from 'supertest';
 import app from './setup/app';
+import { session } from './setup/dbMock';
 import { bearerHeader, makeAccessToken } from './setup/helpers';
 
 const BASE = '/api/v1/users';
@@ -15,7 +16,7 @@ jest.mock('../db', () => {
   const mockClient = { query: mockClientQuery, release: jest.fn() };
   return {
     pool: {
-      query: mockQuery,
+      query: require('./setup/dbMock').withSession(mockQuery),
       connect: jest.fn().mockResolvedValue(mockClient),
     },
     __mockQuery: mockQuery,
@@ -84,11 +85,12 @@ describe('GET /users/:id', () => {
   });
 
   it('returns 403 ACCOUNT_SUSPENDED for a live token once an admin suspends the account', async () => {
-    getDbMock().mockResolvedValueOnce({ rows: [{ is_active: false, revoked_at: null }] });
+    session.row = { is_active: false, revoked_at: null };
     const res = await request(app).get(`${BASE}/USR0001`).set(bearerHeader(token));
+    session.row = undefined;
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('ACCOUNT_SUSPENDED');
-    expect(getDbMock()).toHaveBeenCalledTimes(1); // the route never ran
+    expect(getDbMock()).not.toHaveBeenCalled(); // the route never ran
   });
 
   it('returns 404 when user is not found', async () => {
@@ -186,7 +188,7 @@ describe('GET /users/shipping-addresses', () => {
 describe('POST /users/shipping-address', () => {
   const validAddress = {
     name: 'John Doe', phone: '9876543210', addressLine1: '123 Main St',
-    city: 'Mumbai', state: 'Maharashtra', pincode: '400001', label: 'Home',
+    city: 'Pune', state: 'Maharashtra', pincode: '411001', label: 'Home', // delivery is zone-only
   };
 
   it('returns 401 without auth', async () => {
@@ -227,8 +229,8 @@ describe('POST /users/shipping-address', () => {
         id: 'ADR0001', user_id: 'USR0001',
         name: 'John Doe', phone: '9876543210',
         address_line1: '123 Main St', address_line2: '',
-        city: 'Mumbai', state: 'Maharashtra',
-        pincode: '400001', country: 'India',
+        city: 'Pune', state: 'Maharashtra',
+        pincode: '411001', country: 'India',
         landmark: '', label: 'Home', is_default: false,
         created_at: new Date(), updated_at: new Date(),
       }],
@@ -240,7 +242,14 @@ describe('POST /users/shipping-address', () => {
       .send(validAddress);
     expect(res.status).toBe(201);
     expect(res.body.data).toBeDefined();
-    expect(res.body.data.city).toBe('Mumbai');
+    expect(res.body.data.city).toBe('Pune');
+  });
+
+  it('refuses an address outside the delivery zones', async () => {
+    const res = await request(app).post(`${BASE}/shipping-address`).set(bearerHeader(token))
+      .send({ ...validAddress, city: 'Mumbai', pincode: '400001' });
+    expect(res.status).toBe(400);
+    expect(getDbMock()).not.toHaveBeenCalled(); // nothing saved
   });
 
   it('clears other default addresses when isDefault is true', async () => {
@@ -250,8 +259,8 @@ describe('POST /users/shipping-address', () => {
         id: 'ADR0002', user_id: 'USR0001',
         name: 'John Doe', phone: '9876543210',
         address_line1: '456 Work Ave', address_line2: '',
-        city: 'Delhi', state: 'Delhi',
-        pincode: '110001', country: 'India',
+        city: 'Pune', state: 'Maharashtra',
+        pincode: '411014', country: 'India',
         landmark: '', label: 'Work', is_default: true,
         created_at: new Date(), updated_at: new Date(),
       }],
@@ -260,7 +269,7 @@ describe('POST /users/shipping-address', () => {
     const res = await request(app)
       .post(`${BASE}/shipping-address`)
       .set(bearerHeader(token))
-      .send({ ...validAddress, addressLine1: '456 Work Ave', city: 'Delhi', state: 'Delhi', pincode: '110001', label: 'Work', isDefault: true });
+      .send({ ...validAddress, addressLine1: '456 Work Ave', city: 'Pune', pincode: '411014', label: 'Work', isDefault: true });
     expect(res.status).toBe(201);
     expect(res.body.data.is_default).toBe(true);
     // UPDATE defaults must have been called
@@ -455,8 +464,6 @@ describe('GET /users/orders', () => {
 
   it('sends every field the returns screen keys on', async () => {
     getDbMock()
-      // authenticate() checks token revocation first and eats one mock.
-      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [{ count: '1' }] })
       .mockResolvedValueOnce({
         rows: [{
@@ -483,7 +490,7 @@ describe('GET /users/orders', () => {
     expect(res.body.data[0].groupId).toBe('GRP0001');
 
     // ...and the SQL must really ask for them, not just pass a mocked row through.
-    const sql = String(getDbMock().mock.calls[2][0]);
+    const sql = String(getDbMock().mock.calls[1][0]);
     expect(sql).toMatch(/'orderItemId', oi\.id/);
     expect(sql).toMatch(/'returnedQuantity'/);
   });
