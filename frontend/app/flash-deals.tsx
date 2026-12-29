@@ -12,13 +12,19 @@ import { Text } from '../components/ui/ScaledText';
 const { width } = Dimensions.get('window');
 const CARD_W = productGridCardWidth;
 
-/** mm:ss / h:mm:ss left, or 'Ended'. Ticks once a second. */
+/**
+ * mm:ss / h:mm:ss left, or 'Ended'. Ticks once a second and redraws whatever component calls it,
+ * so call it in the small piece that shows the clock, never in a whole screen.
+ */
 export function useCountdown(endsAt: string): { label: string; urgent: boolean } {
     const [state, setState] = useState({ label: '', urgent: false });
     useEffect(() => {
         const tick = () => {
             const diff = new Date(endsAt).getTime() - Date.now();
-            if (!Number.isFinite(diff) || diff <= 0) return setState({ label: 'Ended', urgent: false });
+            if (!Number.isFinite(diff) || diff <= 0) {
+                clearInterval(id);
+                return setState({ label: 'Ended', urgent: false });
+            }
             const h = Math.floor(diff / 3600000);
             const m = Math.floor((diff % 3600000) / 60000);
             const s = Math.floor((diff % 60000) / 1000);
@@ -28,8 +34,8 @@ export function useCountdown(endsAt: string): { label: string; urgent: boolean }
                 urgent: diff < 3600000,
             });
         };
-        tick();
         const id = setInterval(tick, 1000);
+        tick();
         return () => clearInterval(id);
     }, [endsAt]);
     return state;

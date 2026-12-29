@@ -1,4 +1,5 @@
 import { LocationInfo, PaginationObject, ProductObject } from '../types/types';
+import { forget, peek, remember } from '../utils/seenProducts';
 import apiClient, { handleApiError } from './api';
 
 export interface ProductListParams {
@@ -29,7 +30,16 @@ export interface Shop {
     categories: string[]; // lowercase root category names
 }
 
+apiClient.interceptors.response.use((r) => {
+    remember(r.data?.products);
+    remember(r.data?.related);
+    return r;
+});
+
 export const productService = {
+    /** The last copy received, if any. May be a little old: show it, then call getProductById. */
+    peek,
+
     /** Shop directory — every active seller in the customer's zone. */
     async getShops(): Promise<Shop[]> {
         try {
@@ -85,14 +95,17 @@ export const productService = {
             const response = await apiClient.get<any>(`products/${id}`);
             // Backend returns { success, data: { productId, price, ... } }
             const product = response.data?.data || response.data;
-            return {
+            const full = {
                 ...product,
                 productId: product.productId || product.id || product._id,
                 price: Number(product.price) || 0,
                 categoryPath: product.categoryPath || 'All',
             } as ProductObject;
-        } catch (error) {
-            throw new Error(handleApiError(error));
+            remember([full]);
+            return full;
+        } catch (error: any) {
+            if (error?.response?.status === 404) forget(id);
+            throw Object.assign(new Error(handleApiError(error)), { status: error?.response?.status });
         }
     },
 

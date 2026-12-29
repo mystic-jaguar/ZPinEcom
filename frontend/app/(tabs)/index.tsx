@@ -152,7 +152,10 @@ function HomeFeed() {
     const [bannerIndex, setBannerIndex] = useState(0);
     const [recentProducts, setRecentProducts] = useState<RecentProduct[]>([]);
     // Refresh on every focus — coming back from a product page must show it first.
-    useFocusEffect(useCallback(() => { recentlyViewed.refresh().then(setRecentProducts); }, []));
+    useFocusEffect(useCallback(() => {
+        // Same list → same state: coming back must not redraw the whole feed for nothing.
+        recentlyViewed.refresh().then((list) => setRecentProducts((cur) => (JSON.stringify(cur) === JSON.stringify(list) ? cur : list)));
+    }, []));
     const [nearby, setNearby] = useState<any[]>(NEARBY_FALLBACK);
     const [isLoadingProducts, setIsLoadingProducts] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -335,7 +338,8 @@ function HomeFeed() {
 
     // Auto-advance the carousel, looping back to the first — the website's 5s timer.
     // Swipe + dots are the mobile equivalent of the website's prev/next arrows.
-    useEffect(() => {
+    // Only while Home is on screen: each step redraws Home, also underneath another page.
+    useFocusEffect(useCallback(() => {
         if (banners.length <= 1) return;
         const timer = setInterval(() => {
             setBannerIndex(prev => {
@@ -345,7 +349,7 @@ function HomeFeed() {
             });
         }, BANNER_AUTO_MS);
         return () => clearInterval(timer);
-    }, [banners.length]);
+    }, [banners.length]));
 
     const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
         if (!fyBootstrapped.current) return;
@@ -408,6 +412,47 @@ function HomeFeed() {
             </Pressable>
         );
     };
+
+    // Kept as they are while nothing in them changed, so a banner step or a return to Home does not redraw every card.
+    const recentCards = useMemo(() => recentProducts.map((item) => (
+        <ProductCard
+            key={item.id}
+            width={productGridCardWidth}
+            style={styles.hCard}
+            image={item.image}
+            brand="ZPIN"
+            name={item.name}
+            price={`₹${item.price}`}
+            tryAtDoor
+            onPress={() => router.push(`/product/${item.id}` as any)}
+            actionsFor={{ productId: item.id, inStock: item.inStock !== false } as ProductObject}
+        />
+    )), [recentProducts, router]);
+
+    const forYouCards = useMemo(() => forYouItems.map((node) =>
+        node.type === 'banner'
+            ? renderForYouBanner(node.data, node.key)
+            : (
+                <ProductCard
+                    key={node.key}
+                    style={styles.fyCard}
+                    image={node.data.images?.[0] ?? require('../../assets/images/icon_backup.png')}
+                    brand={node.data.deepestCategoryName || 'ZPIN'}
+                    name={node.data.productName}
+                    detail={productOneLiner(node.data)}
+                    price={node.data.price}
+                    originalPrice={node.data.originalPrice ?? undefined}
+                    discount={(node.data.discount ?? 0) > 0 ? `${node.data.discount}% OFF` : undefined}
+                    tryAtDoor
+                    onPress={() => router.push(`/product/${node.data.productId}`)}
+                    rating={node.data.rating}
+                    isNew={isNewProduct(node.data.timeStamp)}
+                    actionsFor={node.data}
+                />
+            )
+    // renderForYouBanner only reads goToBannerTarget, which changes with router.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    ), [forYouItems, router]);
 
     // Everything above is already loading; draw once the opening animation is done.
     if (!openingPlayed) return null;
@@ -523,20 +568,7 @@ function HomeFeed() {
                 {/* Recently viewed — real per-device history, hidden until the user opens a product */}
                 {recentProducts.length > 0 && <SectionHeader eyebrow="Pick up where you left off" title="Recently viewed" style={styles.section} />}
                 {recentProducts.length > 0 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hList}>
-                    {recentProducts.map((item) => (
-                        <ProductCard
-                            key={item.id}
-                            width={productGridCardWidth}
-                            style={styles.hCard}
-                            image={item.image}
-                            brand="ZPIN"
-                            name={item.name}
-                            price={`₹${item.price}`}
-                            tryAtDoor
-                            onPress={() => router.push(`/product/${item.id}` as any)}
-                            actionsFor={{ productId: item.id, inStock: item.inStock !== false } as ProductObject}
-                        />
-                    ))}
+                    {recentCards}
                 </ScrollView>}
 
                 {/* Promo banners — admin-authored (promo_banners), with an editorial
@@ -671,28 +703,7 @@ function HomeFeed() {
                     <View style={styles.fyLoader}><Loader /></View>
                 ) : (
                     <View style={styles.fyGrid}>
-                        {forYouItems.map((node) =>
-                            node.type === 'banner'
-                                ? renderForYouBanner(node.data, node.key)
-                                : (
-                                    <ProductCard
-                                        key={node.key}
-                                        style={styles.fyCard}
-                                        image={node.data.images?.[0] ?? require('../../assets/images/icon_backup.png')}
-                                        brand={node.data.deepestCategoryName || 'ZPIN'}
-                                        name={node.data.productName}
-                                        detail={productOneLiner(node.data)}
-                                        price={node.data.price}
-                                        originalPrice={node.data.originalPrice ?? undefined}
-                                        discount={(node.data.discount ?? 0) > 0 ? `${node.data.discount}% OFF` : undefined}
-                                        tryAtDoor
-                                        onPress={() => router.push(`/product/${node.data.productId}`)}
-                                        rating={node.data.rating}
-                                        isNew={isNewProduct(node.data.timeStamp)}
-                                        actionsFor={node.data}
-                                    />
-                                )
-                        )}
+                        {forYouCards}
                     </View>
                 )}
                 {forYouLoadingMore && <View style={styles.fyLoader}><ActivityIndicator size="small" color={palette.yellow600} /></View>}

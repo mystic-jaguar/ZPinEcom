@@ -34,6 +34,17 @@ import { useCountdown } from '../flash-deals';
 import { productOneLiner } from '../../utils/productDetail';
 import { Text, TextInput } from '../../components/ui/ScaledText';
 
+/** First size that can be bought; '' when every size is sold out. */
+const sizeInStock = (p: ProductObject | undefined, size?: string) =>
+    Boolean(size && p?.sizes?.includes(size) && (((p as any).sizeQuantities || {})[size] ?? 1) > 0);
+const firstSize = (p?: ProductObject) => p?.sizes?.find((s) => sizeInStock(p, s)) ?? '';
+
+/** Own component: the clock ticks every second, and only this may redraw for it. */
+function DealTimer({ endsAt }: { endsAt: string }) {
+    const { label, urgent } = useCountdown(endsAt);
+    return <Text style={[styles.dealTimer, urgent && styles.dealTimerUrgent]}>{label}</Text>;
+}
+
 export default function ProductDetails() {
     const { id } = useLocalSearchParams();
     const productId = Array.isArray(id) ? id[0] : id;
@@ -75,7 +86,9 @@ export default function ProductDetails() {
     const [moderationBusy, setModerationBusy] = useState(false);
 
     // Product State
-    const [product, setProduct] = useState<ProductObject | null>(null);
+    // Tapped from a list: that copy is shown at once, without the loader, and refreshed below.
+    const [known] = useState(() => productService.peek(productId));
+    const [product, setProduct] = useState<ProductObject | null>(known ?? null);
     const [relatedProducts, setRelatedProducts] = useState<ProductObject[]>([]);
     const [reviews, setReviews] = useState<ReviewObject[]>([]);
     const [myReview, setMyReview] = useState<ReviewObject | null>(null);
@@ -85,13 +98,13 @@ export default function ProductDetails() {
     const [reviewImages, setReviewImages] = useState<string[]>([]);
     const [reviewImageUploading, setReviewImageUploading] = useState(false);
     const [activeCoupon, setActiveCoupon] = useState<{ code: string; description: string; discountType: string; discountValue: number } | null>(null);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(!product);
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     // State for selectors
-    const [selectedColor, setSelectedColor] = useState('');
-    const [selectedSize, setSelectedSize] = useState('');
+    const [selectedColor, setSelectedColor] = useState(known?.colors?.[0] ?? '');
+    const [selectedSize, setSelectedSize] = useState(() => firstSize(known));
     const [deliveryOption, setDeliveryOption] = useState<'instant' | 'standard'>('instant');
 
     const ownReview = myReview || reviews.find(review => review.userId === user.id);
@@ -126,7 +139,7 @@ export default function ProductDetails() {
 
     useEffect(() => {
         if (productId) {
-            loadProduct(productId);
+            loadProduct(productId, product?.productId === productId);
         }
     }, [productId]);
 
@@ -138,7 +151,11 @@ export default function ProductDetails() {
     useFocusEffect(
         useCallback(() => {
             if (firstFocusRef.current) { firstFocusRef.current = false; return; }
-            if (productId) loadProduct(productId, true);
+            if (!productId) return;
+            // Only the product itself, and only redrawn if it changed: this runs on every return to the page.
+            productService.getProductById(productId)
+                .then((data) => { setError(null); setProduct((cur) => (JSON.stringify(cur) === JSON.stringify(data) ? cur : data)); })
+                .catch((err) => { if (err.status === 404) setError(err.message); });
         }, [productId])
     );
 
@@ -155,35 +172,34 @@ export default function ProductDetails() {
     }, [ownReview?.id]);
 
     const loadProduct = async (productId: string, silent = false) => {
+        if (!silent) setLoading(true);
+        // The product is shown as soon as it arrives; what sits further down the page never holds it back.
+        const extras = Promise.all([
+            productService.getProducts({ limit: 9 }).then(r => r.products.filter(p => p.productId !== productId).slice(0, 8)).catch(() => []),
+            apiClient.get('coupons').catch(() => ({ data: { data: [] } })),
+            loadReviews(productId),
+        ]);
         try {
-            if (!silent) setLoading(true);
+            const data = await productService.getProductById(productId);
             setError(null);
-            const [data, related, couponsRes] = await Promise.all([
-                productService.getProductById(productId),
-                productService.getProducts({ limit: 9 }).then(r => r.products.filter(p => p.productId !== productId).slice(0, 8)).catch(() => []),
-                apiClient.get('coupons').catch(() => ({ data: { data: [] } })),
-            ]);
             setProduct(data);
+            setSelectedColor(cur => (cur && data.colors?.includes(cur) ? cur : data.colors?.[0] ?? ''));
+            setSelectedSize(cur => (sizeInStock(data, cur) ? cur : firstSize(data)));
+            setLoading(false);
             // Filtered so this product isn't in its own rail.
             const viewedId = data.productId || productId;
             recentlyViewed.add(toRecent({ ...data, productId: viewedId })).then(() => recentlyViewed.refresh())
                 .then(list => setRecent(list.filter(r => r.id !== viewedId))).catch(() => undefined);
+            const [related, couponsRes] = await extras;
             setRelatedProducts(related);
-            await loadReviews(productId);
             // Pick the first active coupon to display
             const activeCoupons = (couponsRes.data?.data || []).filter((c: any) => c.status === 'active');
             if (activeCoupons.length > 0) setActiveCoupon(activeCoupons[0]);
-            if (data.colors && data.colors.length > 0) setSelectedColor(data.colors[0]);
-            if (data.sizes && data.sizes.length > 0) {
-                // Default to the first in-stock size; leave unselected if all are out of stock.
-                const sq = (data as any).sizeQuantities || {};
-                const firstAvailable = data.sizes.find((s: string) => (sq[s] ?? 1) > 0);
-                setSelectedSize(firstAvailable || '');
-            }
         } catch (err: any) {
-            setError(err.message || 'Failed to load product details');
+            // A failed refresh keeps the product that is on screen; only "gone from the shop" replaces it.
+            if (!silent || err.status === 404) setError(err.message || 'Failed to load product details');
         } finally {
-            if (!silent) setLoading(false);
+            setLoading(false);
         }
     };
 
@@ -381,10 +397,8 @@ export default function ProductDetails() {
         setShowSuccessModal(true);
     };
 
-    // A live flash deal on this product. Hooks run before the loading guard, so
-    // the countdown can't be conditional on the product having loaded.
+    // A live flash deal on this product.
     const deal = Boolean(product?.dealPrice);
-    const dealTime = useCountdown(product?.dealEndsAt || '');
     const effectivePrice = (deal ? product!.dealPrice! : product?.price) ?? 0;
 
     if (loading) {
@@ -510,9 +524,7 @@ export default function ProductDetails() {
                         <View style={styles.dealBanner}>
                             <Zap size={14} color={palette.yellow900} fill={palette.yellow500} />
                             <Text style={styles.dealLabel} numberOfLines={1}>{product.dealLabel}</Text>
-                            <Text style={[styles.dealTimer, dealTime.urgent && styles.dealTimerUrgent]}>
-                                {dealTime.label}
-                            </Text>
+                            <DealTimer endsAt={product.dealEndsAt || ''} />
                             {typeof product.dealStockRemaining === 'number' && product.dealStockRemaining <= 5 && (
                                 <Text style={styles.dealStock}>Only {product.dealStockRemaining} left!</Text>
                             )}

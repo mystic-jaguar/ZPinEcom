@@ -28,6 +28,8 @@ const PRICE_BAND_MAP: Record<string, string> = {
     'Above ₹5000': '5000-',
 };
 
+const NO_SEARCHES: string[] = [];
+
 export default function ProductListing() {
     const router = useRouter();
     const params = useLocalSearchParams();
@@ -35,7 +37,9 @@ export default function ProductListing() {
     // `recommend=1` renders the home page's "Recently viewed" strip in full — the
     // same getRecommended() set, not the whole catalogue.
     const recommendMode = params.recommend === '1';
-    const { recentSearches } = useSearch();
+    // Only the recommend list depends on searches; the others must not reload when one is added.
+    const { recentSearches: searches } = useSearch();
+    const recentSearches = recommendMode ? searches : NO_SEARCHES;
     const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist();
     const requireAuth = useRequireAuth();
 

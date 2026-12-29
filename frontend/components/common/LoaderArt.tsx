@@ -124,6 +124,16 @@ export function LoaderArt({ art, width, onPlayed }: { art: Art; width: number; o
   );
 }
 
+/** False for the first moment: a page loader that waits for this never flashes when the data comes quickly. */
+export function useLate(ms = 400) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setLate(true), ms);
+    return () => clearTimeout(t);
+  }, [ms]);
+  return late;
+}
+
 const Played = createContext(true);
 /**
  * False while the opening animation is still on its first play. A big first screen starts loading its data at
