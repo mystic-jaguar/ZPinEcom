@@ -1,10 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { RecentProduct, refreshRecent } from '../utils/refreshRecent';
+import apiClient from './api';
+
+export type { RecentProduct };
 
 // ponytail: device-local history, no server table — sync across devices would need one.
 const KEY = 'zpin.recentlyViewed';
 const MAX = 12;
+const CHECK_EVERY_MS = 5 * 60 * 1000;
 
-export type RecentProduct = { id: string; name: string; price: number; image: string };
+const save = async (list: RecentProduct[]) => {
+    try { await AsyncStorage.setItem(KEY, JSON.stringify(list)); } catch { /* history is best-effort */ }
+};
+
+let lastCheck = { at: 0, done: Promise.resolve() };
 
 export const recentlyViewed = {
     async list(): Promise<RecentProduct[]> {
@@ -13,7 +22,24 @@ export const recentlyViewed = {
     /** Most recent first, deduped by id. */
     async add(p: RecentProduct) {
         if (!p.id) return;
-        const next = [p, ...(await this.list()).filter(x => x.id !== p.id)].slice(0, MAX);
-        try { await AsyncStorage.setItem(KEY, JSON.stringify(next)); } catch { /* history is best-effort */ }
+        await save([p, ...(await this.list()).filter(x => x.id !== p.id)].slice(0, MAX));
+    },
+    /** The list to show: saved copies are checked against the shop first, at most every 5 minutes. */
+    // ponytail: one GET per saved product (max 12); add an ids filter to GET /products if that gets heavy.
+    async refresh(): Promise<RecentProduct[]> {
+        if (Date.now() - lastCheck.at > CHECK_EVERY_MS) {
+            lastCheck = {
+                at: Date.now(),
+                done: (async () => {
+                    const update = await refreshRecent(await this.list(), async (id) => {
+                        const { data } = await apiClient.get<any>(`products/${id}`, { timeout: 10000 });
+                        return data?.data || data;
+                    });
+                    await save(update(await this.list()));
+                })(),
+            };
+        }
+        await lastCheck.done;
+        return this.list();
     },
 };

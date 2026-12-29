@@ -155,7 +155,7 @@ function HomeFeed() {
     const [bannerIndex, setBannerIndex] = useState(0);
     const [recentProducts, setRecentProducts] = useState<RecentProduct[]>([]);
     // Refresh on every focus — coming back from a product page must show it first.
-    useFocusEffect(useCallback(() => { recentlyViewed.list().then(setRecentProducts); }, []));
+    useFocusEffect(useCallback(() => { recentlyViewed.refresh().then(setRecentProducts); }, []));
     const [nearby, setNearby] = useState<any[]>(NEARBY_FALLBACK);
     const [isLoadingProducts, setIsLoadingProducts] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -534,7 +534,7 @@ function HomeFeed() {
                             price={`₹${item.price}`}
                             tryAtDoor
                             onPress={() => router.push(`/product/${item.id}` as any)}
-                            actionsFor={{ productId: item.id, inStock: true } as ProductObject}
+                            actionsFor={{ productId: item.id, inStock: item.inStock !== false } as ProductObject}
                         />
                     ))}
                 </ScrollView>}

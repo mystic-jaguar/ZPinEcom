@@ -23,6 +23,7 @@ import { useRequireAuth } from '../../context/AuthPromptContext';
 import apiClient, { tokenManager } from '../../services/api';
 import { productService } from '../../services/product';
 import { recentlyViewed, RecentProduct } from '../../services/recentlyViewed';
+import { toRecent } from '../../utils/refreshRecent';
 import * as ImagePicker from 'expo-image-picker';
 import { MAX_REVIEW_IMAGES, reviewService } from '../../services/review';
 import { userService } from '../../services/user';
@@ -162,9 +163,10 @@ export default function ProductDetails() {
                 apiClient.get('coupons').catch(() => ({ data: { data: [] } })),
             ]);
             setProduct(data);
-            // Read before adding, so this product isn't in its own rail.
-            recentlyViewed.list().then(list => setRecent(list.filter(r => r.id !== (data.productId || productId)))).catch(() => undefined);
-            recentlyViewed.add({ id: data.productId || productId, name: data.productName, price: Number(data.dealPrice ?? data.price) || 0, image: data.images?.[0] || '' });
+            // Filtered so this product isn't in its own rail.
+            const viewedId = data.productId || productId;
+            recentlyViewed.add(toRecent({ ...data, productId: viewedId })).then(() => recentlyViewed.refresh())
+                .then(list => setRecent(list.filter(r => r.id !== viewedId))).catch(() => undefined);
             setRelatedProducts(related);
             await loadReviews(productId);
             // Pick the first active coupon to display
