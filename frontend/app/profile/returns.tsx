@@ -2,7 +2,8 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Check, Headphones, RotateCcw } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Loader } from '../../components/common/Loader';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader, ZText } from '../../components/ui';
 import { createStyles, colors, fonts, palette, radius } from '../../constants/theme';
@@ -239,7 +240,7 @@ export default function ReturnsRefundsScreen() {
                 </View>
 
                 {isLoading ? (
-                    <View style={styles.empty}><ActivityIndicator color={palette.yellow500} /><ZText variant="muted" style={{ marginTop: 12 }}>Checking eligibility…</ZText></View>
+                    <View style={styles.empty}><Loader /><ZText variant="muted" style={{ marginTop: 12 }}>Checking eligibility…</ZText></View>
                 ) : returnableOrders.length === 0 ? (
                     <View style={styles.empty}><RotateCcw size={44} color={colors.borderStrong} /><ZText variant="muted" style={{ marginTop: 12 }}>No returnable items</ZText></View>
                 ) : (

@@ -4,6 +4,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { ArrowRight, ChevronDown, Heart, MapPin, Search, ShoppingBag, Star, Store, Tag, Zap } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Dimensions, Linking, NativeScrollEvent, NativeSyntheticEvent, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Loader } from '../../components/common/Loader';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ActionModal from '../../components/common/ActionModal';
 import LegalDocModal, { LegalDocType } from '../../components/common/LegalDocModal';
@@ -112,7 +113,7 @@ export default function HomeScreen() {
     if (zone.status !== 'ready') {
         return (
             <SafeAreaView style={[styles.container, { alignItems: 'center', justifyContent: 'center' }]}>
-                <ActivityIndicator color={palette.yellow600} />
+                <Loader />
             </SafeAreaView>
         );
     }
@@ -668,7 +669,7 @@ function HomeFeed() {
                     style={styles.section}
                 />
                 {forYouLoading ? (
-                    <View style={styles.fyLoader}><ActivityIndicator color={palette.yellow600} /></View>
+                    <View style={styles.fyLoader}><Loader /></View>
                 ) : (
                     <View style={styles.fyGrid}>
                         {forYouItems.map((node) =>

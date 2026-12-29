@@ -1,9 +1,10 @@
 import { Stack, useRouter, useSegments } from "expo-router";
 import { useEffect, useRef } from "react";
-import { Image, View } from "react-native";
+import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import ErrorBoundary from "../components/common/ErrorBoundary";
+import { OpeningScreen } from "../components/common/Loader";
 import OfflineBanner from "../components/common/OfflineBanner";
 import { LocationRequiredScreen } from "../components/common/ZoneScreens";
 import { AddressProvider } from "../context/AddressContext";
@@ -25,25 +26,6 @@ installRejectionHandler();
 // Route groups a guest may not open (help-center stays public — its chat checks
 // auth itself). Everything else — home, categories, search, product, cart — is open.
 const GUEST_BLOCKED = ['checkout', 'profile'];
-
-function AnimatedSplash() {
-  return (
-    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#FFFFFF' }}>
-      <View
-        style={{
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Image
-          source={require('../assets/images/app_icon_1024.png')}
-          style={{ width: 200, height: 200 }}
-          resizeMode="contain"
-        />
-      </View>
-    </View>
-  );
-}
 
 function RootLayoutNav() {
   const { isAuthenticated, isLoading } = useUser();
@@ -79,7 +61,7 @@ function RootLayoutNav() {
   }, [isAuthenticated, segments, isLoading]);
 
   if (isLoading) {
-    return <AnimatedSplash />;
+    return <OpeningScreen />;
   }
 
   // Location is compulsory for anyone without a saved address; the gate steps

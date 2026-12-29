@@ -2,7 +2,8 @@ import { Image } from 'expo-image';
 import { Stack, useRouter } from 'expo-router';
 import { ArrowLeft, BadgeCheck, ChevronRight, Search, Star, Store, X } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Loader } from '../../components/common/Loader';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { EmptyState, ZText } from '../../components/ui';
 import { Text, TextInput } from '../../components/ui/ScaledText';
@@ -105,7 +106,7 @@ export default function ShopsScreen() {
             </View>
 
             {loading ? (
-                <View style={styles.center}><ActivityIndicator size="large" color={palette.yellow500} /></View>
+                <View style={styles.center}><Loader /></View>
             ) : failed && shops.length === 0 ? (
                 <EmptyState
                     badge="OFFLINE"

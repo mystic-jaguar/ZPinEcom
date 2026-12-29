@@ -2,7 +2,8 @@ import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Bike, Check, Download, MapPin, Package, RotateCcw, Zap } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Linking, Modal, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Loader } from '../../components/common/Loader';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ActionModal from '../../components/common/ActionModal';
 import InvoicePreviewModal from '../../components/common/InvoicePreviewModal';
@@ -346,7 +347,7 @@ export default function OrderDetailsScreen() {
         return (
             <SafeAreaView style={styles.container} edges={['top']}>
                 <AppHeader title="Order details" onBack={() => router.back()} />
-                <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}><ActivityIndicator size="large" color={palette.yellow500} /></View>
+                <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}><Loader /></View>
             </SafeAreaView>
         );
     }

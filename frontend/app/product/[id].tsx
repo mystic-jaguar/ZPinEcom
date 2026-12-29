@@ -6,6 +6,7 @@ import { EmptyState, SectionHeader } from '../../components/ui';
 import { useFocusEffect } from '@react-navigation/native';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, TouchableOpacity, View } from 'react-native';
+import { Loader } from '../../components/common/Loader';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AccordionItem from '../../components/common/AccordionItem';
 import ActionModal from '../../components/common/ActionModal';
@@ -389,7 +390,7 @@ export default function ProductDetails() {
     if (loading) {
         return (
             <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
-                <ActivityIndicator size="large" color="#FBBF24" />
+                <Loader />
             </View>
         );
     }

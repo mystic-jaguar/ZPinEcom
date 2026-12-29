@@ -1,0 +1,111 @@
+import React, { useEffect, useMemo } from 'react';
+import { AccessibilityInfo, Animated, Easing, View } from 'react-native';
+import { SvgXml } from 'react-native-svg';
+
+/** Times (0..1 of the loop) and the value at each one; straight lines in between. */
+type Track = [number[], number[]];
+export type Layer = {
+  /** transform-origin */
+  o?: [string, string, number];
+  a?: { ms: number; x?: Track; y?: Track; r?: Track; sx?: Track; sy?: Track; op?: Track };
+  /** Window [left, top, width, height] as fractions of the stage; children keep stage size. */
+  clip?: [number, number, number, number];
+  xml?: string;
+  kids?: Layer[];
+};
+/** `still` is the moment (ms) shown when the phone asks for reduced motion. */
+export type Art = { w: number; h: number; still: number; layers: Layer[] };
+
+/**
+ * Plays a loader: stacked full-size SVG layers that only move, turn, scale or fade,
+ * so the native driver runs them and they stay smooth while JS is busy starting up.
+ * Same file in the customer, seller and delivery apps; only the art file differs.
+ */
+export function LoaderArt({ art, width }: { art: Art; width: number }) {
+  const W = Math.round(width);
+  const H = Math.round((width * art.h) / art.w);
+
+  // One clock per loop length.
+  const clocks = useMemo(() => {
+    const m = new Map<number, Animated.Value>();
+    const visit = (l: Layer) => {
+      if (l.a && !m.has(l.a.ms)) m.set(l.a.ms, new Animated.Value((art.still % l.a.ms) / l.a.ms));
+      l.kids?.forEach(visit);
+    };
+    art.layers.forEach(visit);
+    return m;
+  }, [art]);
+
+  useEffect(() => {
+    let alive = true;
+    const loops: Animated.CompositeAnimation[] = [];
+    AccessibilityInfo.isReduceMotionEnabled()
+      .catch(() => false)
+      .then((reduced) => {
+        if (!alive || reduced) return;
+        clocks.forEach((clock, ms) => {
+          clock.setValue(0);
+          const loop = Animated.loop(
+            Animated.timing(clock, { toValue: 1, duration: ms, easing: Easing.linear, useNativeDriver: true, isInteraction: false }),
+          );
+          loops.push(loop);
+          loop.start();
+        });
+      });
+    return () => {
+      alive = false;
+      loops.forEach((l) => l.stop());
+    };
+  }, [clocks]);
+
+  const full = { position: 'absolute' as const, left: 0, top: 0, width: W, height: H };
+
+  const draw = (l: Layer, key: number): React.ReactElement => {
+    const inner = l.xml ? <SvgXml xml={l.xml} width={W} height={H} /> : l.kids?.map(draw);
+    if (l.clip) {
+      const [x, y, w, h] = l.clip;
+      return (
+        <View key={key} style={{ position: 'absolute', overflow: 'hidden', left: x * W, top: y * H, width: w * W, height: h * H }}>
+          <View style={{ ...full, left: -x * W, top: -y * H }}>{inner}</View>
+        </View>
+      );
+    }
+    if (!l.a) return <View key={key} style={full}>{inner}</View>;
+    const { ms, x, y, r, sx, sy, op } = l.a;
+    const at = (t: Track, map: (v: number) => number = (v) => v) =>
+      clocks.get(ms)!.interpolate({ inputRange: t[0], outputRange: t[1].map(map) });
+    return (
+      <Animated.View
+        key={key}
+        style={[
+          full,
+          {
+            transformOrigin: l.o,
+            opacity: op ? at(op) : 1,
+            transform: [
+              { translateX: x ? at(x, (v) => v * W) : 0 },
+              { translateY: y ? at(y, (v) => v * H) : 0 },
+              { rotate: r ? clocks.get(ms)!.interpolate({ inputRange: r[0], outputRange: r[1].map((v) => `${v}deg`) }) : '0deg' },
+              { scaleX: sx ? at(sx) : 1 },
+              { scaleY: sy ? at(sy) : 1 },
+            ],
+          },
+        ]}
+      >
+        {inner}
+      </Animated.View>
+    );
+  };
+
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading"
+      pointerEvents="none"
+      style={{ width: W, height: H }}
+    >
+      {art.layers.map(draw)}
+    </View>
+  );
+}

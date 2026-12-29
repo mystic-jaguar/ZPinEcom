@@ -1,7 +1,8 @@
 import { Stack, useRouter } from 'expo-router';
 import { Zap } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Dimensions, FlatList, RefreshControl, View } from 'react-native';
+import { Dimensions, FlatList, RefreshControl, View } from 'react-native';
+import { Loader } from '../components/common/Loader';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader, EmptyState, ProductCard, ZText } from '../components/ui';
 import { createStyles, colors, fonts, palette, radius, productGridCardWidth } from '../constants/theme';
@@ -99,7 +100,7 @@ export default function FlashDealsScreen() {
             </ZText>
 
             {loading ? (
-                <View style={styles.center}><ActivityIndicator color={colors.textStrong} /></View>
+                <View style={styles.center}><Loader /></View>
             ) : (
                 <FlatList
                     data={deals}

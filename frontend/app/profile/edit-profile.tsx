@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
 import { BadgeCheck, Calendar, Check, ChevronDown } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Switch, View } from 'react-native';
+import { Pressable, ScrollView, Switch, View } from 'react-native';
+import { Loader } from '../../components/common/Loader';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ActionModal from '../../components/common/ActionModal';
 import { AppHeader, BottomBar, ZButton, ZInput, ZText } from '../../components/ui';
@@ -109,7 +110,7 @@ export default function EditProfileScreen() {
             <SafeAreaView style={styles.container} edges={['top']}>
                 <AppHeader title="Edit profile" onBack={() => router.back()} />
                 <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-                    <ActivityIndicator size="large" color={palette.yellow500} />
+                    <Loader />
                 </View>
             </SafeAreaView>
         );

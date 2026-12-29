@@ -3,6 +3,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, BadgeCheck, PackageSearch, Search, Star, Store, X } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, View } from 'react-native';
+import { Loader } from '../../components/common/Loader';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { EmptyState, ProductCard, ZText, isNewProduct } from '../../components/ui';
 import { Text, TextInput } from '../../components/ui/ScaledText';
@@ -93,7 +94,7 @@ export default function ShopScreen() {
             <SafeAreaView style={styles.container} edges={['top']}>
                 <Stack.Screen options={{ headerShown: false }} />
                 {topBar}
-                <View style={styles.center}><ActivityIndicator size="large" color={palette.yellow500} /></View>
+                <View style={styles.center}><Loader /></View>
             </SafeAreaView>
         );
     }
