@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { Ticket } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
-import { Loader } from '../../components/common/Loader';
+import { ScreenLoader } from '../../components/common/Loader';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader, ZText } from '../../components/ui';
 import { createStyles, colors, fonts, palette, radius } from '../../constants/theme';
@@ -96,7 +96,7 @@ export default function CouponsScreen() {
             </View>
 
             {isLoading ? (
-                <View style={{ marginTop: 40, alignItems: 'center' }}><Loader /></View>
+                <ScreenLoader />
             ) : filtered.length === 0 ? (
                 <View style={styles.empty}>
                     <Ticket size={48} color={colors.borderStrong} />

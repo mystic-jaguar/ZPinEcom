@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { Check, Headphones, RotateCcw } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
-import { Loader } from '../../components/common/Loader';
+import { ScreenLoader } from '../../components/common/Loader';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader, ZText } from '../../components/ui';
 import { createStyles, colors, fonts, palette, radius } from '../../constants/theme';
@@ -239,9 +239,7 @@ export default function ReturnsRefundsScreen() {
                     <Text style={styles.window}>7-DAY WINDOW</Text>
                 </View>
 
-                {isLoading ? (
-                    <View style={styles.empty}><Loader /><ZText variant="muted" style={{ marginTop: 12 }}>Checking eligibility…</ZText></View>
-                ) : returnableOrders.length === 0 ? (
+                {isLoading ? null : returnableOrders.length === 0 ? (
                     <View style={styles.empty}><RotateCcw size={44} color={colors.borderStrong} /><ZText variant="muted" style={{ marginTop: 12 }}>No returnable items</ZText></View>
                 ) : (
                     returnableOrders.map(order => {
@@ -360,6 +358,7 @@ export default function ReturnsRefundsScreen() {
                 </Pressable>
                 <View style={{ height: 30 }} />
             </ScrollView>
+            {isLoading && <ScreenLoader />}
         </SafeAreaView>
     );
 }

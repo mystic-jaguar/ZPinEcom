@@ -1,5 +1,5 @@
 import React from 'react';
-import { useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { LoaderArt } from './LoaderArt';
 import { BAG, WORDMARK } from './loaderArtData';
@@ -10,6 +10,15 @@ const OPENING_BG = '#ffe694';
 /** Page loader: things drop into the ZPIN bag. */
 export function Loader({ size = 112 }: { size?: number }) {
   return <LoaderArt art={BAG} width={size} />;
+}
+
+/** A whole screen is loading: middle of the screen. Put it straight inside the screen's root view, not in a ScrollView. */
+export function ScreenLoader() {
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
+      <Loader />
+    </View>
+  );
 }
 
 /** Shown while the app starts. */

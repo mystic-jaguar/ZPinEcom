@@ -2,7 +2,7 @@ import { Stack, useRouter } from 'expo-router';
 import { Zap } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Dimensions, FlatList, RefreshControl, View } from 'react-native';
-import { Loader } from '../components/common/Loader';
+import { ScreenLoader } from '../components/common/Loader';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader, EmptyState, ProductCard, ZText } from '../components/ui';
 import { createStyles, colors, fonts, palette, radius, productGridCardWidth } from '../constants/theme';
@@ -100,7 +100,7 @@ export default function FlashDealsScreen() {
             </ZText>
 
             {loading ? (
-                <View style={styles.center}><Loader /></View>
+                <ScreenLoader />
             ) : (
                 <FlatList
                     data={deals}
@@ -135,7 +135,6 @@ const styles = createStyles({
     screen: { flex: 1, backgroundColor: colors.surfacePage },
     sub: { paddingHorizontal: 20, paddingBottom: 10, color: colors.textMuted },
     list: { paddingHorizontal: 20, paddingBottom: 32, gap: 18 },
-    center: { paddingVertical: 60, alignItems: 'center', justifyContent: 'center' },
     meta: { marginTop: 6, gap: 5 },
     timerRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     labelChip: {

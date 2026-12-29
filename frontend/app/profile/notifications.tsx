@@ -2,7 +2,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { Bell, CheckCheck, PackageCheck, Truck, Wallet, XCircle } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
-import { Loader } from '../../components/common/Loader';
+import { ScreenLoader } from '../../components/common/Loader';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader, ZText } from '../../components/ui';
 import { createStyles, colors, fonts, palette, radius } from '../../constants/theme';
@@ -88,9 +88,7 @@ export default function NotificationsScreen() {
                 showsVerticalScrollIndicator={false}
                 refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[palette.yellow500]} tintColor={palette.yellow500} />}
             >
-                {isLoading ? (
-                    <View style={styles.empty}><Loader /><ZText variant="muted" style={{ marginTop: 12 }}>Loading…</ZText></View>
-                ) : items.length === 0 ? (
+                {isLoading ? null : items.length === 0 ? (
                     <View style={styles.empty}>
                         <Bell size={44} color={colors.borderStrong} />
                         <ZText variant="muted" style={{ marginTop: 12 }}>No notifications yet</ZText>
@@ -117,6 +115,7 @@ export default function NotificationsScreen() {
                 )}
                 <View style={{ height: 30 }} />
             </ScrollView>
+            {isLoading && <ScreenLoader />}
         </SafeAreaView>
     );
 }
