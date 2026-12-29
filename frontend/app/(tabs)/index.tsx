@@ -5,6 +5,7 @@ import { ArrowRight, ChevronDown, Heart, MapPin, Search, ShoppingBag, Star, Stor
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Dimensions, Linking, NativeScrollEvent, NativeSyntheticEvent, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { Loader, OpeningScreen } from '../../components/common/Loader';
+import { useOpeningPlayed } from '../../components/common/LoaderArt';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ActionModal from '../../components/common/ActionModal';
 import LegalDocModal, { LegalDocType } from '../../components/common/LegalDocModal';
@@ -119,6 +120,7 @@ function HomeFeed() {
     const router = useRouter();
     const zone = useZone();
     const locationLabel = zone.label;
+    const openingPlayed = useOpeningPlayed();
 
     /**
      * Navigate to a banner's admin-authored destination.
@@ -406,6 +408,9 @@ function HomeFeed() {
             </Pressable>
         );
     };
+
+    // Everything above is already loading; draw once the opening animation is done.
+    if (!openingPlayed) return null;
 
     return (
         <SafeAreaView style={styles.container} edges={['top']}>

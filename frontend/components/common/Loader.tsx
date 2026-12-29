@@ -13,12 +13,12 @@ export function Loader({ size = 112 }: { size?: number }) {
 }
 
 /** Shown while the app starts. */
-export function OpeningScreen() {
+export function OpeningScreen({ onPlayed }: { onPlayed?: () => void }) {
   const { width, height } = useWindowDimensions();
   const word = width * 0.46;
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: OPENING_BG }}>
-      <LoaderArt art={BAG} width={width * 0.56} />
+      <LoaderArt art={BAG} width={width * 0.56} onPlayed={onPlayed} />
       <View style={{ marginTop: height * 0.05 }}>
         <SvgXml xml={WORDMARK} width={word} height={(word * 400) / 930} />
       </View>

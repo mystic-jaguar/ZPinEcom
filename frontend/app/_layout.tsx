@@ -1,10 +1,10 @@
 import { Stack, useRouter, useSegments } from "expo-router";
 import { useEffect, useRef } from "react";
-import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import ErrorBoundary from "../components/common/ErrorBoundary";
 import { OpeningScreen } from "../components/common/Loader";
+import { Opening } from "../components/common/LoaderArt";
 import OfflineBanner from "../components/common/OfflineBanner";
 import { LocationRequiredScreen } from "../components/common/ZoneScreens";
 import { AddressProvider } from "../context/AddressContext";
@@ -61,7 +61,7 @@ function RootLayoutNav() {
   }, [isAuthenticated, segments, isLoading]);
 
   if (isLoading) {
-    return <OpeningScreen />;
+    return <Opening screen={OpeningScreen} />;
   }
 
   // Location is compulsory for anyone without a saved address; the gate steps
@@ -69,8 +69,11 @@ function RootLayoutNav() {
   const root = segments[0] as string;
   const gateLocation = (zone.status === 'denied' || zone.status === 'unavailable') && root !== 'auth' && root !== 'profile';
 
+  // Home has nothing to show until the location is known; other screens (e.g. from a notification) do not wait for it.
+  const waitingForZone = zone.status === 'loading' && (!root || root === '(tabs)');
+
   return (
-    <View style={{ flex: 1 }}>
+    <Opening screen={OpeningScreen} ready={!waitingForZone}>
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="auth" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -81,7 +84,7 @@ function RootLayoutNav() {
         <Stack.Screen name="product-listing" options={{ headerShown: false }} />
       </Stack>
       {gateLocation && <LocationRequiredScreen />}
-    </View>
+    </Opening>
   );
 }
 

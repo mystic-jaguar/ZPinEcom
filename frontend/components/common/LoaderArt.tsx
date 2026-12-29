@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo } from 'react';
-import { AccessibilityInfo, Animated, Easing, View } from 'react-native';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
 /** Times (0..1 of the loop) and the value at each one; straight lines in between. */
@@ -20,8 +20,9 @@ export type Art = { w: number; h: number; still: number; layers: Layer[] };
  * Plays a loader: stacked full-size SVG layers that only move, turn, scale or fade,
  * so the native driver runs them and they stay smooth while JS is busy starting up.
  * Same file in the customer, seller and delivery apps; only the art file differs.
+ * `onPlayed` fires once, when the whole animation has been shown (at once with reduced motion).
  */
-export function LoaderArt({ art, width }: { art: Art; width: number }) {
+export function LoaderArt({ art, width, onPlayed }: { art: Art; width: number; onPlayed?: () => void }) {
   const W = Math.round(width);
   const H = Math.round((width * art.h) / art.w);
 
@@ -38,11 +39,16 @@ export function LoaderArt({ art, width }: { art: Art; width: number }) {
 
   useEffect(() => {
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const loops: Animated.CompositeAnimation[] = [];
     AccessibilityInfo.isReduceMotionEnabled()
       .catch(() => false)
       .then((reduced) => {
-        if (!alive || reduced) return;
+        if (!alive) return;
+        if (reduced) {
+          onPlayed?.();
+          return;
+        }
         clocks.forEach((clock, ms) => {
           clock.setValue(0);
           const loop = Animated.loop(
@@ -51,12 +57,20 @@ export function LoaderArt({ art, width }: { art: Art; width: number }) {
           loops.push(loop);
           loop.start();
         });
+        if (onPlayed) {
+          // Counted by the animation itself, so a slow phone never cuts the end off. The timer is only a safety net.
+          const ms = Math.max(...clocks.keys());
+          Animated.timing(new Animated.Value(0), { toValue: 1, duration: ms, easing: Easing.linear, useNativeDriver: true, isInteraction: false })
+            .start(({ finished }) => { if (finished && alive) onPlayed(); });
+          timer = setTimeout(onPlayed, ms * 2);
+        }
       });
     return () => {
       alive = false;
+      clearTimeout(timer);
       loops.forEach((l) => l.stop());
     };
-  }, [clocks]);
+  }, [clocks, onPlayed]);
 
   const full = { position: 'absolute' as const, left: 0, top: 0, width: W, height: H };
 
@@ -106,6 +120,45 @@ export function LoaderArt({ art, width }: { art: Art; width: number }) {
       style={{ width: W, height: H }}
     >
       {art.layers.map(draw)}
+    </View>
+  );
+}
+
+const Played = createContext(true);
+/**
+ * False while the opening animation is still on its first play. A big first screen starts loading its data at
+ * once but draws nothing until this is true: drawing it blocks the UI thread and would freeze the animation.
+ */
+export const useOpeningPlayed = () => useContext(Played);
+
+/**
+ * Wraps the app. The opening screen lies on top until its animation has played through once
+ * AND the app is ready; meanwhile `children` start up and load underneath.
+ * Render it without children while there is nothing to show yet: same component, so it keeps playing.
+ */
+export function Opening({ screen: Screen, ready = false, children }: {
+  screen: React.ComponentType<{ onPlayed?: () => void }>;
+  ready?: boolean;
+  children?: React.ReactNode;
+}) {
+  const [played, setPlayed] = useState(false);
+  const [gone, setGone] = useState(false);
+  const opacity = useRef(new Animated.Value(1)).current;
+  const onPlayed = useCallback(() => setPlayed(true), []);
+
+  useEffect(() => {
+    if (!ready || !played) return;
+    Animated.timing(opacity, { toValue: 0, duration: 200, useNativeDriver: true, isInteraction: false }).start(() => setGone(true));
+  }, [ready, played, opacity]);
+
+  return (
+    <View style={{ flex: 1 }}>
+      <Played.Provider value={played}>{children}</Played.Provider>
+      {!gone && (
+        <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>
+          <Screen onPlayed={onPlayed} />
+        </Animated.View>
+      )}
     </View>
   );
 }
