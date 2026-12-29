@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { ArrowRight, ChevronDown, Heart, MapPin, Search, ShoppingBag, Star, Store, Tag, Zap } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Dimensions, Linking, NativeScrollEvent, NativeSyntheticEvent, Pressable, RefreshControl, ScrollView, View } from 'react-native';
-import { Loader } from '../../components/common/Loader';
+import { Loader, OpeningScreen } from '../../components/common/Loader';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ActionModal from '../../components/common/ActionModal';
 import LegalDocModal, { LegalDocType } from '../../components/common/LegalDocModal';
@@ -110,13 +110,7 @@ const FORYOU_BANNER_STYLES = {
  */
 export default function HomeScreen() {
     const zone = useZone();
-    if (zone.status !== 'ready') {
-        return (
-            <SafeAreaView style={[styles.container, { alignItems: 'center', justifyContent: 'center' }]}>
-                <Loader />
-            </SafeAreaView>
-        );
-    }
+    if (zone.status !== 'ready') return <OpeningScreen />;
     if (!zone.inZone) return <ComingSoonScreen />;
     return <HomeFeed key={zone.pincode ?? ''} />;
 }
