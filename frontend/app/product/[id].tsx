@@ -16,6 +16,7 @@ import ImageZoomModal from '../../components/product/ImageZoomModal';
 import ProductSpecifications from '../../components/product/ProductSpecifications';
 import VariantSelector from '../../components/product/VariantSelector';
 import { useCart } from '../../context/CartContext';
+import { useCheckout } from '../../context/CheckoutContext';
 import { useQuickBuy } from '../../hooks/useQuickBuy';
 import { useOrder } from '../../context/OrderContext';
 import { useUser } from '../../context/UserContext';
@@ -105,7 +106,9 @@ export default function ProductDetails() {
     // State for selectors
     const [selectedColor, setSelectedColor] = useState(known?.colors?.[0] ?? '');
     const [selectedSize, setSelectedSize] = useState(() => firstSize(known));
-    const [deliveryOption, setDeliveryOption] = useState<'instant' | 'standard'>('instant');
+    // The checkout's own choice, so what is picked here is what checkout opens on.
+    const { deliveryType, setDeliveryType } = useCheckout();
+    const deliveryOption = deliveryType === 'Instant' ? 'instant' : 'standard';
 
     const ownReview = myReview || reviews.find(review => review.userId === user.id);
     const hasDeliveredPurchase = Boolean(
@@ -335,9 +338,9 @@ export default function ProductDetails() {
         }
     };
 
-    const handleAddToCart = async (tryAtDoor = false) => {
+    const handleAddToCart = async (buyNow = false) => {
         if (!product) return;
-        if (!requireAuth(tryAtDoor ? 'Log in to buy this item.' : 'Log in to add items to your cart.')) return;
+        if (!requireAuth(buyNow ? 'Log in to buy this item.' : 'Log in to add items to your cart.')) return;
 
         // users.is_live — same rule and same wording as the website's ProductDetail.
         if (product.sellerIsLive === false) {
@@ -386,11 +389,11 @@ export default function ProductDetails() {
             return;
         }
 
-        // Buy now: check out this product alone, on the Try-at-Door option. With a
+        // Buy now: check out this product alone, on the delivery type picked above. With a
         // usable address already saved there is nothing to ask on step 1, so go
         // straight to the summary — an address outside the delivery area still
         // needs the address screen, which is where that is explained.
-        if (tryAtDoor) {
+        if (buyNow) {
             checkoutAlone(product.productId, selectedSize);
             return;
         }
@@ -614,7 +617,7 @@ export default function ProductDetails() {
                         <Text style={styles.sectionLabel}>SELECT DELIVERY TYPE</Text>
                         <DeliveryOptionSelector
                             selectedOption={deliveryOption}
-                            onSelect={setDeliveryOption}
+                            onSelect={(o) => setDeliveryType(o === 'instant' ? 'Instant' : 'Standard')}
                         />
 
                         <View style={styles.disclaimerBox}>
@@ -643,7 +646,7 @@ export default function ProductDetails() {
                                 {deliveryOption === 'instant' ? (
                                     <Text style={{ fontWeight: '700' }}>Instant Return</Text>
                                 ) : (
-                                    <>Easy <Text style={{ fontWeight: '700' }}>5 days</Text> return</>
+                                    <>Easy <Text style={{ fontWeight: '700' }}>7 days</Text> return</>
                                 )}
                             </Text>
                         </View>
@@ -874,7 +877,7 @@ export default function ProductDetails() {
             <View style={[styles.stickyBar, { paddingBottom: 14 + insets.bottom }]}>
                 <Pressable
                     style={styles.tryBtn}
-                    onPress={() => { setDeliveryOption('instant'); handleAddToCart(true); }}
+                    onPress={() => handleAddToCart(true)}
                 >
                     <Zap size={18} color={colors.textStrong} />
                     <Text style={styles.tryBtnText}>Buy now</Text>

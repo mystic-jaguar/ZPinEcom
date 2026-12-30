@@ -145,7 +145,7 @@ export function ExploreCategories() {
                     <Text style={styles.heroTitle}>Ethnic & Fusion Wear</Text>
                     <Text style={styles.heroDesc}>Rooted in culture, reimagined for you.</Text>
                     <View style={styles.heroCta}>
-                        <Text style={styles.heroCtaText}>Shop up to 55%</Text>
+                        <Text style={styles.heroCtaText}>Shop now</Text>
                         <ArrowRight size={s(14)} color={colors.textOnYellow} />
                     </View>
                 </View>
@@ -176,7 +176,7 @@ export function ExploreCategories() {
                     <Text style={styles.heroTitle}>Holistic Wellness</Text>
                     <Text style={styles.heroDesc}>Elevate your mind, body & everyday life.</Text>
                     <View style={styles.heroCta}>
-                        <Text style={styles.heroCtaText}>Shop up to 40%</Text>
+                        <Text style={styles.heroCtaText}>Shop now</Text>
                         <ArrowRight size={s(14)} color={colors.textOnYellow} />
                     </View>
                 </View>
@@ -319,7 +319,7 @@ export function EssentialsGrid() {
             {renderRow({
                 kicker: 'ESSENTIAL TECH',
                 title: 'Appliances For You',
-                sub: 'Smart home upgrades, up to 55% off',
+                sub: 'Smart home upgrades',
                 items: appliances,
                 nav: { categoryName: 'Home & Living', subCategoryName: 'Home Improvement' },
             })}
@@ -337,7 +337,7 @@ export function EssentialsGrid() {
             {renderRow({
                 kicker: 'PERSONAL CARE',
                 title: 'Beauty Picks',
-                sub: 'Skincare, haircare & makeup, starting ₹249',
+                sub: 'Skincare, haircare & makeup',
                 items: beauty,
                 nav: { categoryName: 'Beauty' },
             })}

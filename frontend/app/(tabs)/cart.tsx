@@ -13,6 +13,7 @@ import { DELIVERY_ETA } from '../../constants/delivery';
 import { StockLimitError, useCart } from '../../context/CartContext';
 import { useCheckout } from '../../context/CheckoutContext';
 import { Text } from '../../components/ui/ScaledText';
+import { FREE_DELIVERY_MIN, orderTotals } from '../../utils/orderTotals';
 
 interface CartItemProps {
     item: any;
@@ -168,7 +169,7 @@ function CartItem({ item, selected, onToggleSelect, onRemove, onUpdateQuantity, 
 const MemoCartItem = React.memo(CartItem);
 
 export default function CartScreen() {
-    const { cartItems, selectedItems, isSelected, toggleSelected, updateQuantity, removeFromCart, changeSize, totalPrice, totalSavings, refreshCart } = useCart();
+    const { cartItems, selectedItems, isSelected, toggleSelected, updateQuantity, removeFromCart, changeSize, totalPrice, totalSavings, couponDiscount, refreshCart } = useCart();
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const [stockMessage, setStockMessage] = useState<string | null>(null);
@@ -186,10 +187,13 @@ export default function CartScreen() {
     // Resume a checkout that was killed mid-flow instead of restarting at step 1.
     // Payment (step 3) is deliberately not resumed into: the order/payment
     // round-trip must be re-initiated from a screen the user chose to be on.
-    const { lastStep } = useCheckout();
+    const { lastStep, deliveryType } = useCheckout();
     const resumeRoute = lastStep >= 2 ? '/checkout/summary' : '/checkout/address';
 
-    const FREE_DELIVERY_MIN = 999; // free standard delivery above ₹999 — must match server (orders.ts)
+    // The same total checkout shows, so GST and fees are no surprise one screen later.
+    const { shipping, gst, trialFee, total } = orderTotals({ subtotal: totalPrice, instant: deliveryType === 'Instant', discount: couponDiscount });
+    const included = [`GST ₹${gst.toLocaleString('en-IN')}`, shipping > 0 && `delivery ₹${shipping}`, trialFee > 0 && `Try-at-Door ₹${trialFee}`].filter(Boolean).join(', ');
+
     const freeDeliveryUnlocked = totalPrice > FREE_DELIVERY_MIN;
     const freeDeliveryPct = Math.min(totalPrice / FREE_DELIVERY_MIN, 1) * 100;
     const amountToFree = Math.max(FREE_DELIVERY_MIN - totalPrice, 0);
@@ -277,13 +281,14 @@ export default function CartScreen() {
                         onLayout={e => setFooterHeight(e.nativeEvent.layout.height)}
                     >
                         <View style={styles.summaryRow}>
-                            <View>
+                            <View style={styles.totalCol}>
                                 {totalSavings > 0 && (
                                     <ZText variant="eyebrow" color={colors.textMuted} style={{ marginBottom: 3 }}>
                                         Total · saving ₹{totalSavings.toLocaleString('en-IN')}
                                     </ZText>
                                 )}
-                                <Text style={styles.total}>₹{totalPrice.toLocaleString('en-IN')}</Text>
+                                <Text style={styles.total}>₹{total.toLocaleString('en-IN')}</Text>
+                                {selectedCount > 0 && <Text style={styles.included}>Includes {included}</Text>}
                             </View>
                             <View style={{ alignItems: 'flex-end' }}>
                                 <Text style={styles.freeDelivery}>{freeDeliveryUnlocked ? 'FREE DELIVERY' : 'DELIVERY'}</Text>
@@ -363,6 +368,8 @@ const styles = createStyles({
     },
     summaryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 14 },
     total: { fontFamily: fonts.displayBold, fontSize: 26, letterSpacing: -0.4, color: colors.textStrong },
+    totalCol: { flex: 1, marginRight: 12 },
+    included: { fontFamily: fonts.bodyRegular, fontSize: 12, color: colors.textMuted, marginTop: 1 },
     freeDelivery: { fontFamily: fonts.monoBold, fontSize: 10, letterSpacing: 0.6, color: colors.textFaint },
     eta: { fontFamily: fonts.displayBold, fontSize: 13, color: colors.textStrong },
 });

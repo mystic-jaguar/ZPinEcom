@@ -34,9 +34,9 @@ const CATEGORIES: { id: string; name: string; art: ArtKind }[] = [
 ];
 
 const FRESH_ARRIVALS = [
-    { id: '1', name: 'Ethnic Wear', offer: '30% - 70% OFF', art: 'ethnic' as ArtKind, category: 'Fashion', subCategory: 'Ethnic' },
-    { id: '2', name: 'Casual Wear', offer: '20% - 60% OFF', art: 'fashion' as ArtKind, category: 'Fashion', subCategory: 'T-Shirts' },
-    { id: '3', name: 'Western', offer: 'FLAT 50% OFF', art: 'western' as ArtKind, category: 'Fashion', subCategory: 'Western' },
+    { id: '1', name: 'Ethnic Wear', offer: 'Shop now', art: 'ethnic' as ArtKind, category: 'Fashion', subCategory: 'Ethnic' },
+    { id: '2', name: 'Casual Wear', offer: 'Shop now', art: 'fashion' as ArtKind, category: 'Fashion', subCategory: 'T-Shirts' },
+    { id: '3', name: 'Western', offer: 'Shop now', art: 'western' as ArtKind, category: 'Fashion', subCategory: 'Western' },
 ];
 
 const NEARBY_FALLBACK = [
@@ -44,11 +44,6 @@ const NEARBY_FALLBACK = [
     { id: '2', name: 'Women', image: require('../../assets/images/women_icon.jpg'), category: 'Fashion', subCategory: 'Women', count: null as number | null },
     { id: '3', name: 'Kids', image: 'https://images.unsplash.com/photo-1519457431-44ccd64a579b?auto=format&fit=crop&w=200&q=80', category: 'Fashion', subCategory: 'Kids', count: 0 as number | null },
     { id: '4', name: 'Makeup', image: require('../../assets/images/makeup_icon.jpg'), category: 'Beauty', subCategory: 'Makeup', count: null as number | null },
-];
-
-const BIG_DISCOUNTS: { id: string; name: string; desc: string; art: ArtKind; category: string; subCategory: string }[] = [
-    { id: '1', name: 'Sneaker Steals', desc: "Grab a pair before it's gone!", art: 'footwear', category: 'Footwear', subCategory: 'Sports Shoes' },
-    { id: '2', name: 'Winter Clearance', desc: 'Up to 80% off jackets', art: 'winter', category: 'Fashion', subCategory: 'Jackets' },
 ];
 
 // "For you" infinite grid: paginate up to a cap, then stop and offer "See all".
@@ -65,7 +60,7 @@ type HomeBanner = PromoBanner & { art?: ArtKind };
 const FALLBACK_BANNERS: HomeBanner[] = [
     { id: 'fb1', title: 'Style, delivered in hours', subtitle: 'Shop the new season edit', art: 'delivery', actionUrl: '/product-listing', bgColor: null },
     { id: 'fb2', title: 'Try-at-door', subtitle: 'Wear it before you buy it', art: 'tryAtDoor', actionUrl: '/product-listing', bgColor: null },
-    { id: 'fb3', title: 'Beauty picks', subtitle: 'Skincare & makeup from ₹249', art: 'beauty', actionUrl: '/product-listing?categoryName=Beauty', bgColor: null },
+    { id: 'fb3', title: 'Beauty picks', subtitle: 'Skincare & makeup', art: 'beauty', actionUrl: '/product-listing?categoryName=Beauty', bgColor: null },
 ];
 
 const FORYOU_PAGE_SIZE = 12;
@@ -92,8 +87,6 @@ type ForYouBanner = {
 const FORYOU_BANNERS: ForYouBanner[] = [
     { key: 'delivery', variant: 'dark', icon: 'zap', eyebrow: 'LIVE IN YOUR AREA', title: 'Estimated delivery within 12 hrs', sub: 'Bike-fast, straight to your door' },
     { key: 'try', variant: 'yellow', icon: 'zap', eyebrow: 'TRY-AT-DOOR', title: 'Try it on before you pay', sub: 'Keep what fits, send back the rest' },
-    { key: 'rated', variant: 'light', icon: 'star', eyebrow: 'LOVED NEARBY', title: 'Rated 4.8 by shoppers near you', sub: 'Thousands are styling with ZPIN' },
-    { key: 'deal', variant: 'green', icon: 'tag', eyebrow: 'MEGA HOURS', title: 'Up to 70% off, today only', sub: 'Fresh deals drop every few hours' },
 ];
 
 // Per-variant colours so no two banners look alike.
@@ -678,21 +671,6 @@ function HomeFeed() {
 
                 <ExploreCategories />
 
-                {/* Big Discounts */}
-                <SectionHeader eyebrow="Mega hours" title="Big discounts" style={styles.section} />
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hList}>
-                    {BIG_DISCOUNTS.map((item) => (
-                        <Pressable key={item.id} style={styles.discountCard} onPress={() => handleProductNav(item.category, item.subCategory)}>
-                            <HomeArt kind={item.art} size={52} style={styles.discountImage} />
-                            <View style={styles.discountBadge}><Text style={styles.discountBadgeText}>FLAT 40% OFF</Text></View>
-                            <View style={styles.discountInfo}>
-                                <Text style={styles.discountName}>{item.name}</Text>
-                                <Text style={styles.discountDesc}>{item.desc}</Text>
-                            </View>
-                        </Pressable>
-                    ))}
-                </ScrollView>
-
                 <DiscoverSection deals={flashDeals} areaLabel={locationLabel} />
 
                 {/* For you — personalized infinite grid */}
@@ -827,14 +805,6 @@ const styles = createStyles({
     soonText: { fontFamily: fonts.bodyBold, fontSize: 14, color: '#fff' },
     nearbyName: { fontFamily: fonts.bodySemiBold, fontSize: 15, color: colors.textStrong },
     nearbyCount: { fontFamily: fonts.bodyRegular, fontSize: 12, color: colors.textMuted, marginTop: 1 },
-
-    discountCard: { width: 240 },
-    discountImage: { width: '100%', height: 140, borderRadius: radius.lg, backgroundColor: colors.surfaceSunken },
-    discountBadge: { position: 'absolute', top: 10, left: 10, backgroundColor: 'rgba(252,251,246,0.95)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.xs },
-    discountBadgeText: { fontFamily: fonts.monoBold, fontSize: 10, letterSpacing: 0.4, color: palette.green500 },
-    discountInfo: { marginTop: 10 },
-    discountName: { fontFamily: fonts.bodyBold, fontSize: 15, color: colors.textStrong },
-    discountDesc: { fontFamily: fonts.bodyRegular, fontSize: 13, color: colors.textMuted, marginTop: 1 },
 
     fyGrid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 20, justifyContent: 'space-between', rowGap: 20, marginTop: 4 },
     fyCard: {},

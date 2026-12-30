@@ -20,7 +20,7 @@ export function useQuickBuy() {
   const router = useRouter();
   const requireAuth = useRequireAuth();
   const { addToCart, remainingStock, selectOnly } = useCart();
-  const { setDeliveryType, selectedAddressId, setSelectedAddressId } = useCheckout();
+  const { selectedAddressId, setSelectedAddressId } = useCheckout();
   const { addresses } = useAddress();
 
   const openProduct = useCallback((id: string) => router.push(`/product/${id}`), [router]);
@@ -28,7 +28,6 @@ export function useQuickBuy() {
   // With a usable address already saved there is nothing to ask on step 1, so go
   // straight to the summary; an out-of-area address still needs the address step.
   const checkoutAlone = useCallback((productId: string, selectedSize?: string) => {
-    setDeliveryType('Instant');
     selectOnly({ productId, selectedSize });
     const current = addresses.find(a => a.id === selectedAddressId);
     const target = current || addresses.find(a => a.isDefault) || addresses[0];
@@ -38,7 +37,7 @@ export function useQuickBuy() {
     } else {
       router.push('/checkout/address');
     }
-  }, [addresses, selectedAddressId, setSelectedAddressId, setDeliveryType, selectOnly, router]);
+  }, [addresses, selectedAddressId, setSelectedAddressId, selectOnly, router]);
 
   /** Returns true when the item landed in the cart; false when it redirected instead. */
   const quickAdd = useCallback(async (listed: ProductObject, buyNow = false): Promise<boolean> => {

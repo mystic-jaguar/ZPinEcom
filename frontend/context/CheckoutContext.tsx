@@ -24,8 +24,8 @@ const CheckoutContext = createContext<CheckoutContextType | undefined>(undefined
 export const CheckoutProvider = ({ children }: { children: ReactNode }) => {
     const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
     const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string | null>(null);
-    // Instant (Try-at-Door) is the default offer — the product page's Buy now and
-    // the summary's delivery picker both start on it.
+    // Instant (Try-at-Door) is the default offer. The product page and the summary
+    // both read and write this one value, so a choice made on either one sticks.
     const [deliveryType, setDeliveryType] = useState<'Standard' | 'Instant'>('Instant');
     const [lastStep, setLastStep] = useState(1);
     const [isRestored, setIsRestored] = useState(false);

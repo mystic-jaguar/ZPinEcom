@@ -4,6 +4,7 @@ import { useCart } from '@/context/CartContext';
 import { useCheckout } from '@/context/CheckoutContext';
 import { useOrder } from '@/context/OrderContext';
 import { useUser } from '@/context/UserContext';
+import { orderTotals } from '@/utils/orderTotals';
 import { useFocusEffect } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
 import { Banknote, Check, Landmark, Lock, LucideIcon, Smartphone } from 'lucide-react-native';
@@ -62,10 +63,7 @@ export default function CheckoutPaymentScreen() {
     // yet); explicitly choosing UPI/Cards/Net Banking means paying the full
     // amount now, so it isn't a trial.
     const isTrialSelection = isInstant && (!selectedPaymentMethod || selectedPaymentMethod === 'cod');
-    const deliveryFee = isInstant ? 50.0 : 0;
-    const taxAmount = Math.round(totalPrice * 0.18);
-    const shippingAmount = totalPrice > 999 ? 0 : 49; // free-delivery threshold — must match server (orders.ts) + cart bar
-    const estimatedTotal = totalPrice + shippingAmount + taxAmount + deliveryFee - couponDiscount;
+    const { trialFee: deliveryFee, total: estimatedTotal } = orderTotals({ subtotal: totalPrice, instant: isInstant, discount: couponDiscount });
     const finalTotal = confirmedFinalAmount ?? estimatedTotal;
 
     const handleConfirm = async () => {

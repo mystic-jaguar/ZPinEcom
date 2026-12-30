@@ -108,7 +108,7 @@ function CountdownCard({ endsAt, count, onView }: { endsAt: number; count: numbe
             </View>
             <Text style={styles.countNote}>Order now for delivery within 12 hours.</Text>
             <Pressable style={styles.countPill} onPress={onView} accessibilityRole="button">
-                <Text style={styles.countPillText}>Today Only · {count} Deals</Text>
+                <Text style={styles.countPillText}>See {count} {count === 1 ? 'deal' : 'deals'}</Text>
                 <ArrowRight size={s(14)} color={palette.yellow500} />
             </Pressable>
         </LinearGradient>

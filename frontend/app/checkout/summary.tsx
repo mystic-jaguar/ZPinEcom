@@ -10,6 +10,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AppHeader, CheckoutSteps, ZButton, ZText } from '../../components/ui';
 import { createStyles, colors, fonts, palette, radius, shadow } from '../../constants/theme';
 import { Text, TextInput } from '../../components/ui/ScaledText';
+import { orderTotals } from '../../utils/orderTotals';
 
 export default function CheckoutSummaryScreen() {
     const router = useRouter();
@@ -27,13 +28,8 @@ export default function CheckoutSummaryScreen() {
     const [modalVisible, setModalVisible] = useState(false);
     const [modalConfig, setModalConfig] = useState({ title: '', message: '', icon: 'check-circle' as any });
 
-    // Fee logic — must match backend (orders.ts) and payment.tsx
-    const instantTrialFee = 50.0;
-    const shippingFee = totalPrice > 999 ? 0 : 49; // free-delivery threshold — must match server (orders.ts) + cart bar
-    const gst = Math.round(totalPrice * 0.18);
     const isInstant = deliveryType === 'Instant';
-    const deliveryFee = isInstant ? instantTrialFee : 0;
-    const finalTotal = totalPrice + shippingFee + deliveryFee + gst - couponDiscount;
+    const { shipping: shippingFee, gst, trialFee, total: finalTotal } = orderTotals({ subtotal: totalPrice, instant: isInstant, discount: couponDiscount });
 
     const money = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -140,7 +136,7 @@ export default function CheckoutSummaryScreen() {
                 <View style={styles.billCard}>
                     <BillRow label={`Subtotal (${selectedItems.length} items)`} value={money(totalPrice)} />
                     <BillRow label="Delivery" value={shippingFee === 0 ? 'FREE' : money(shippingFee)} mono={shippingFee === 0} />
-                    {isInstant && <BillRow label="Instant trial fee" value={money(instantTrialFee)} />}
+                    {isInstant && <BillRow label="Instant trial fee" value={money(trialFee)} />}
                     <BillRow label="Tax (GST 18%)" value={money(gst)} />
                     {appliedCoupon && <BillRow label={`Coupon ${appliedCoupon.code}`} value={`−${money(couponDiscount)}`} red />}
                     <View style={styles.billTotal}>
