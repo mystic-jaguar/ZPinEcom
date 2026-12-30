@@ -103,7 +103,7 @@
           "image": "./assets/images/splash_logo.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#ffe694"
+          "backgroundColor": "#ffffff"
         }
       ],
       "expo-web-browser",

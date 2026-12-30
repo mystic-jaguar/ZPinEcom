@@ -1,15 +1,11 @@
 import React from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
-import { SvgXml } from 'react-native-svg';
 import { LoaderArt, useLate } from './LoaderArt';
-import { BAG, WORDMARK } from './loaderArtData';
+import { LOGO, STRIKE } from './loaderArtData';
 
-/** Soft yellow behind the opening screen; same value as #boot in website-customer/index.html. */
-const OPENING_BG = '#ffe694';
-
-/** Page loader: things drop into the ZPIN bag. */
-export function Loader({ size = 112 }: { size?: number }) {
-  return useLate() ? <LoaderArt art={BAG} width={size} /> : <View style={{ width: size, height: size }} />;
+/** Page loader: the ZPIN bolt strikes. */
+export function Loader({ size = 140 }: { size?: number }) {
+  return useLate() ? <LoaderArt art={STRIKE} width={size} /> : <View style={{ width: size, height: (size * STRIKE.h) / STRIKE.w }} />;
 }
 
 /** A whole screen is loading: middle of the screen. Put it straight inside the screen's root view, not in a ScrollView. */
@@ -21,16 +17,12 @@ export function ScreenLoader() {
   );
 }
 
-/** Shown while the app starts. */
+/** Shown while the app starts: the logo comes alive. White, same as #boot in website-customer/index.html and the launch picture in app.json. */
 export function OpeningScreen({ onPlayed }: { onPlayed?: () => void }) {
-  const { width, height } = useWindowDimensions();
-  const word = width * 0.46;
+  const { width } = useWindowDimensions();
   return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: OPENING_BG }}>
-      <LoaderArt art={BAG} width={width * 0.56} onPlayed={onPlayed} />
-      <View style={{ marginTop: height * 0.05 }}>
-        <SvgXml xml={WORDMARK} width={word} height={(word * 400) / 930} />
-      </View>
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+      <LoaderArt art={LOGO} width={width * 0.74} onPlayed={onPlayed} />
     </View>
   );
 }
