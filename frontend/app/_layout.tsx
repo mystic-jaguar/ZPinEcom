@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import ErrorBoundary from "../components/common/ErrorBoundary";
+import { palette } from "../constants/theme";
 import { OpeningScreen } from "../components/common/Loader";
 import { Opening } from "../components/common/LoaderArt";
 import OfflineBanner from "../components/common/OfflineBanner";
@@ -74,7 +75,8 @@ function RootLayoutNav() {
 
   return (
     <Opening screen={OpeningScreen} ready={!waitingForZone}>
-      <Stack screenOptions={{ headerShown: false }}>
+      {/* fade = 0.15 s. The Android default takes 0.45 s on every open and every back. */}
+      <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
         <Stack.Screen name="auth" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="profile/addresses" options={{ title: 'Saved Addresses', headerShown: false }} />
@@ -93,7 +95,8 @@ export default function RootLayout() {
   // so they are registered by family name at startup — no runtime useFonts()
   // asset resolution, which used to hang the splash under expo-updates/OTA.
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    // Painted: during the fade between screens the Android window, black in dark mode, would show through.
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: palette.paperWarm }}>
       <SafeAreaProvider>
         <ErrorBoundary>
           <NetworkProvider>

@@ -503,6 +503,8 @@ function HomeFeed() {
             </View>
 
             <ScrollView
+                // Android redraws this whole page on every return to it; this skips what is off screen (as FlatList does).
+                removeClippedSubviews
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.scrollContent}
                 onScroll={onScroll}
