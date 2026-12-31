@@ -33,9 +33,11 @@ export const globalLimiter = rateLimit({
   // earlier than intended. Only THOSE routes — logout and the push-token
   // endpoints have no limiter of their own and stay under the global one.
   // Product lists count only against productListLimiter: 1000 per 15 min is about 66 a
-  // minute, so counting them here too would cancel out its 300.
+  // minute, so counting them here too would cancel out its 300. Same for the once-a-minute
+  // /gone check (goneLimiter): 65 open apps behind one address used up the whole 1000.
   skip: (req) => req.path === '/health' || SELF_LIMITED_AUTH.test(req.path)
-    || ((req.method === 'GET' || req.method === 'HEAD') && PRODUCT_LIST.test(req.path)),
+    || ((req.method === 'GET' || req.method === 'HEAD') && PRODUCT_LIST.test(req.path))
+    || (req.method === 'POST' && /^\/api\/v1\/products\/gone\/?$/i.test(req.path)),
 });
 
 // ── Product listing — public, high-value scraping target ─────────────────────
@@ -53,7 +55,7 @@ export const productListLimiter = rateLimit({
 // address never lose product lists to it.
 export const goneLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: isProd ? 120 : 10000,
+  max: isProd ? 600 : 10000,
   message: json429('Too many requests. Please try again shortly.'),
   standardHeaders: true,
   legacyHeaders: false,
