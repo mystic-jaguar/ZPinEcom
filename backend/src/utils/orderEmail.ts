@@ -27,7 +27,7 @@ export function sendOrderEmail(userId: string, orderNumber: string, orderIds: st
                  FROM ${ORDER_ITEMS} oi WHERE oi.order_id = o.id), '[]') AS items
          FROM ${ORDERS} o
          JOIN users u ON u.id = o.user_id
-        WHERE o.id = ANY($1::uuid[]) AND o.user_id = $2`,
+        WHERE o.id = ANY($1::text[]) AND o.user_id = $2`,
       [orderIds, userId]
     );
     if (rows.length === 0 || !rows[0].email) return;
