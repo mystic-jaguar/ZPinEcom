@@ -10,6 +10,9 @@ const isProd = process.env.NODE_ENV === 'production';
 const SELF_LIMITED_AUTH =
   /^\/api\/v1\/auth\/(login|signup|refresh-token|google|apple|forgetPassword\/.+|verification\/.+)$/;
 
+// The GET routes behind productListLimiter. Not /products/:id, /nearby or /gone.
+const PRODUCT_LIST = /^\/api\/v1\/products(\/search|\/category\/[^/]+|\/shops(\/[^/]+)?)?\/?$/i;
+
 // ── Global API limiter — applied to every route ───────────────────────────────
 // Production: 1000 req/15min — blocks scrapers and bots
 // Development: 2000 req/15min — allows normal dev/testing without hitting limits
@@ -29,14 +32,18 @@ export const globalLimiter = rateLimit({
   // and on mobile carrier NAT, where many users share one IP, it tripped far
   // earlier than intended. Only THOSE routes — logout and the push-token
   // endpoints have no limiter of their own and stay under the global one.
-  skip: (req) => req.path === '/health' || SELF_LIMITED_AUTH.test(req.path),
+  // Product lists count only against productListLimiter: 1000 per 15 min is about 66 a
+  // minute, so counting them here too would cancel out its 300.
+  skip: (req) => req.path === '/health' || SELF_LIMITED_AUTH.test(req.path)
+    || ((req.method === 'GET' || req.method === 'HEAD') && PRODUCT_LIST.test(req.path)),
 });
 
 // ── Product listing — public, high-value scraping target ─────────────────────
-// Production: 60/min | Development: unlimited
+// Production: 300/min | Development: unlimited. Per IP address, and one mobile-network
+// address can stand for many shoppers, so 60 would have blocked real customers.
 export const productListLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: isProd ? 60 : 10000,
+  max: isProd ? 300 : 10000,
   message: json429('Too many product requests. Please try again shortly.'),
   standardHeaders: true,
   legacyHeaders: false,
