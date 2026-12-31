@@ -42,6 +42,13 @@ const VARIANT_PRIMARY = `(p.variant_group_id IS NULL OR p.id = (
           AND s.is_approved = true AND EXISTS (SELECT 1 FROM users su WHERE su.id = s.user_id AND su.is_active IS NOT FALSE AND su.deleted_at IS NULL)
         ORDER BY s.in_stock DESC, s.created_at ASC, s.id ASC LIMIT 1))`;
 
+// Photos and rating of one listed product, as subqueries on purpose: Postgres works them out only
+// for the rows left after LIMIT. Joining and grouping did it for the whole catalogue on every
+// page, which held product lists to 17 requests a second (ops/loadtest).
+const RATING = `(SELECT COALESCE(AVG(pr.rating), 0) FROM product_reviews pr WHERE pr.product_id = p.id AND pr.is_hidden = false)`;
+const CARD_COLUMNS = `(SELECT COALESCE(json_agg(DISTINCT pi.image_url), '[]') FROM product_images pi WHERE pi.product_id = p.id AND pi.image_url IS NOT NULL) as images,
+        ${RATING} as average_rating`;
+
 // Reviews belong to the listing, not the colour: every review query matches the
 // whole variant group of product $1 (or just $1 when ungrouped) — same rule as
 // the website's reviewController. One review per shopper per group, too.
@@ -317,14 +324,10 @@ router.get('/recommended', authenticate, async (req: AuthRequest, res: Response)
     if (categoryScores.size === 0) {
       const fallback = await pool.query(
         `SELECT p.*,
-          COALESCE(json_agg(DISTINCT pi.image_url) FILTER (WHERE pi.image_url IS NOT NULL), '[]') as images,
-          COALESCE(AVG(pr.rating), 0) as average_rating
+          ${CARD_COLUMNS}
          FROM products p
-         LEFT JOIN product_images pi ON pi.product_id = p.id
-         LEFT JOIN product_reviews pr ON pr.product_id = p.id AND pr.is_hidden = false
          WHERE p.is_approved = true AND EXISTS (SELECT 1 FROM users su WHERE su.id = p.user_id AND su.is_active IS NOT FALSE AND su.deleted_at IS NULL) AND ${VARIANT_PRIMARY}${zone.sql}
-         GROUP BY p.id
-         ORDER BY p.created_at DESC
+         ORDER BY p.created_at DESC, p.id ASC
          LIMIT $1`,
         [limit]
       );
@@ -341,16 +344,12 @@ router.get('/recommended', authenticate, async (req: AuthRequest, res: Response)
     // Fetch products from top categories, excluding already-purchased items
     const result = await pool.query(
       `SELECT p.*,
-        COALESCE(json_agg(DISTINCT pi.image_url) FILTER (WHERE pi.image_url IS NOT NULL), '[]') as images,
-        COALESCE(AVG(pr.rating), 0) as average_rating
+        ${CARD_COLUMNS}
        FROM products p
-       LEFT JOIN product_images pi ON pi.product_id = p.id
-       LEFT JOIN product_reviews pr ON pr.product_id = p.id AND pr.is_hidden = false
        WHERE p.is_approved = true AND EXISTS (SELECT 1 FROM users su WHERE su.id = p.user_id AND su.is_active IS NOT FALSE AND su.deleted_at IS NULL) AND ${VARIANT_PRIMARY}${zone.sql}
          AND p.deepest_category_name = ANY($1)
          AND p.id != ALL($2)
-       GROUP BY p.id
-       ORDER BY p.created_at DESC
+       ORDER BY p.created_at DESC, p.id ASC
        LIMIT $3`,
       [topCategories, purchasedProductIds.length > 0 ? purchasedProductIds : [''], limit]
     );
@@ -473,19 +472,15 @@ router.get('/search', productListLimiter, async (req: Request, res: Response): P
 
     const result = await pool.query(
       `SELECT p.*,
-        COALESCE(json_agg(DISTINCT pi.image_url) FILTER (WHERE pi.image_url IS NOT NULL), '[]') as images,
-        COALESCE(AVG(pr.rating), 0) as average_rating
+        ${CARD_COLUMNS}
        FROM products p
-       LEFT JOIN product_images pi ON pi.product_id = p.id
-       LEFT JOIN product_reviews pr ON pr.product_id = p.id AND pr.is_hidden = false
        WHERE p.is_approved = true AND EXISTS (SELECT 1 FROM users su WHERE su.id = p.user_id AND su.is_active IS NOT FALSE AND su.deleted_at IS NULL) AND ${VARIANT_PRIMARY}${zone.sql}
          AND (
            LOWER(REPLACE(p.product_name, ' ', '')) LIKE $1
            OR LOWER(p.product_name) LIKE $2
            OR (${tokenClauses.join(' AND ')})
          )
-       GROUP BY p.id
-       ORDER BY ${RELEVANCE}, p.created_at DESC
+       ORDER BY ${RELEVANCE}, p.created_at DESC, p.id ASC
        LIMIT $${params.length}`,
       params
     );
@@ -502,8 +497,7 @@ router.get('/search', productListLimiter, async (req: Request, res: Response): P
       // over tokens keeps every token accountable.
       const fuzzy = await pool.query(
         `SELECT p.*,
-          COALESCE(json_agg(DISTINCT pi.image_url) FILTER (WHERE pi.image_url IS NOT NULL), '[]') as images,
-          COALESCE(AVG(pr.rating), 0) as average_rating,
+          ${CARD_COLUMNS},
           ms.score AS match_score
          FROM products p
          CROSS JOIN LATERAL (
@@ -514,12 +508,9 @@ router.get('/search', productListLimiter, async (req: Request, res: Response): P
            )) AS score
            FROM unnest($1::text[]) AS t
          ) ms
-         LEFT JOIN product_images pi ON pi.product_id = p.id
-         LEFT JOIN product_reviews pr ON pr.product_id = p.id AND pr.is_hidden = false
          WHERE p.is_approved = true AND EXISTS (SELECT 1 FROM users su WHERE su.id = p.user_id AND su.is_active IS NOT FALSE AND su.deleted_at IS NULL) AND ${VARIANT_PRIMARY}${zone.sql}
            AND ms.score > $2
-         GROUP BY p.id, ms.score
-         ORDER BY ms.score DESC, p.created_at DESC
+         ORDER BY ms.score DESC, p.created_at DESC, p.id ASC
          LIMIT $3`,
         [tokens.length > 0 ? tokens : [q.toLowerCase()], WORD_SIMILARITY_THRESHOLD, limit]
       );
@@ -538,16 +529,12 @@ router.get('/search', productListLimiter, async (req: Request, res: Response): P
 
       const relatedResult = await pool.query(
         `SELECT p.*,
-          COALESCE(json_agg(DISTINCT pi.image_url) FILTER (WHERE pi.image_url IS NOT NULL), '[]') as images,
-          COALESCE(AVG(pr.rating), 0) as average_rating
+          ${CARD_COLUMNS}
          FROM products p
-         LEFT JOIN product_images pi ON pi.product_id = p.id
-         LEFT JOIN product_reviews pr ON pr.product_id = p.id AND pr.is_hidden = false
          WHERE p.is_approved = true AND EXISTS (SELECT 1 FROM users su WHERE su.id = p.user_id AND su.is_active IS NOT FALSE AND su.deleted_at IS NULL) AND ${VARIANT_PRIMARY}${zone.sql}
            AND p.deepest_category_name = ANY($1)
            AND p.id != ALL($2)
-         GROUP BY p.id
-         ORDER BY p.created_at DESC
+         ORDER BY p.created_at DESC, p.id ASC
          LIMIT 10`,
         [categories, foundIds]
       );
@@ -702,7 +689,7 @@ const CATEGORY_SORT: Record<string, string> = {
   new: 'p.created_at DESC, p.id ASC',
   price_low: 'p.price ASC, p.id ASC',
   price_high: 'p.price DESC, p.id ASC',
-  rating: 'COALESCE(AVG(pr.rating), 0) DESC, p.id ASC',
+  rating: `${RATING} DESC, p.id ASC`,
 };
 
 // Parse "0-500,500-1000,5000-" → [{ min: 0, max: 500 }, ...]. A blank bound means open-ended.
@@ -802,19 +789,10 @@ router.get('/category/:categoryName', productListLimiter, async (req: Request, r
       where += ` AND LOWER(p.deepest_category_name) = ANY($${params.length})`;
     }
 
-    // minRating is applied as a HAVING clause on the aggregated rating
-    const having = minRating > 0 ? `HAVING COALESCE(AVG(pr.rating), 0) >= ${minRating}` : '';
+    if (minRating > 0) where += ` AND ${RATING} >= ${minRating}`;
 
-    // Count distinct matching products (grouped so HAVING/rating filter is honored)
     const countResult = await pool.query(
-      `SELECT COUNT(*) FROM (
-         SELECT p.id
-         FROM products p
-         LEFT JOIN product_reviews pr ON pr.product_id = p.id AND pr.is_hidden = false
-         WHERE ${where}
-         GROUP BY p.id
-         ${having}
-       ) sub`,
+      `SELECT COUNT(*) FROM products p WHERE ${where}`,
       params
     );
     const total = Number(countResult.rows[0].count);
@@ -848,14 +826,9 @@ router.get('/category/:categoryName', productListLimiter, async (req: Request, r
     const pageParams = [...params, limit, offset];
     const result = await pool.query(
       `SELECT p.*,
-        COALESCE(json_agg(DISTINCT pi.image_url) FILTER (WHERE pi.image_url IS NOT NULL), '[]') as images,
-        COALESCE(AVG(pr.rating), 0) as average_rating
+        ${CARD_COLUMNS}
        FROM products p
-       LEFT JOIN product_images pi ON pi.product_id = p.id
-       LEFT JOIN product_reviews pr ON pr.product_id = p.id AND pr.is_hidden = false
        WHERE ${where}
-       GROUP BY p.id
-       ${having}
        ORDER BY ${orderBy}
        LIMIT $${pageParams.length - 1} OFFSET $${pageParams.length}`,
       pageParams
@@ -961,13 +934,9 @@ router.get('/shops/:sellerId', productListLimiter, async (req: Request, res: Res
     const total = Number((await pool.query(`SELECT COUNT(*) FROM products p WHERE ${where}`, params)).rows[0].count);
     const result = await pool.query(
       `SELECT p.*,
-        COALESCE(json_agg(DISTINCT pi.image_url) FILTER (WHERE pi.image_url IS NOT NULL), '[]') as images,
-        COALESCE(AVG(pr.rating), 0) as average_rating
+        ${CARD_COLUMNS}
        FROM products p
-       LEFT JOIN product_images pi ON pi.product_id = p.id
-       LEFT JOIN product_reviews pr ON pr.product_id = p.id AND pr.is_hidden = false
        WHERE ${where}
-       GROUP BY p.id
        ORDER BY p.created_at DESC, p.id ASC
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, limit, (page - 1) * limit]
@@ -1004,13 +973,10 @@ router.get('/', productListLimiter, async (req: Request, res: Response): Promise
 
     const result = await pool.query(
       `SELECT p.*,
-        COALESCE(json_agg(pi.image_url) FILTER (WHERE pi.image_url IS NOT NULL), '[]') as images,
-        COALESCE(AVG(pr.rating), 0) as average_rating
+        (SELECT COALESCE(json_agg(pi.image_url ORDER BY pi.display_order, pi.created_at, pi.id), '[]') FROM product_images pi WHERE pi.product_id = p.id AND pi.image_url IS NOT NULL) as images,
+        ${RATING} as average_rating
        FROM products p
-       LEFT JOIN product_images pi ON pi.product_id = p.id
-       LEFT JOIN product_reviews pr ON pr.product_id = p.id AND pr.is_hidden = false
        WHERE p.is_approved = true AND EXISTS (SELECT 1 FROM users su WHERE su.id = p.user_id AND su.is_active IS NOT FALSE AND su.deleted_at IS NULL) AND ${VARIANT_PRIMARY}${zone.sql}
-       GROUP BY p.id
        ORDER BY p.created_at DESC, p.id ASC
        LIMIT $1 OFFSET $2`,
       [limit, offset]
