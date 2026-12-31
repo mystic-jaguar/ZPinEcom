@@ -142,7 +142,7 @@ const homeLiving = [
 ];
 
 // ── KIDS ──────────────────────────────────────────────────────────────────────
-// Same names as the database (website-vendor seed_kids_categories.sql).
+// Same names as the database (website-vendor seed_kids_categories.sql, seed_kids_toys.sql).
 
 const kidsGroup = (id: string, name: string, leaves: string[]) =>
     node(id, name, leaves.map(n => leaf(`${id}-${n.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, n)));
@@ -154,6 +154,7 @@ const kids = [
     kidsGroup('kids-baby', 'Baby Clothing', ['Rompers & Onesies','Bodysuits','T-Shirts & Tops','Bottoms','Frocks','Sets','Ethnic Wear','Sleepwear','Winter Wear']),
     kidsGroup('kids-footwear', 'Kids Footwear', ['Casual Shoes','Sports Shoes','School Shoes','Sandals','Flip-Flops & Clogs','Boots','Ballerinas','Baby Booties']),
     kidsGroup('kids-accessories', 'Kids Accessories', ['School Bags','Caps & Hats','Socks','Belts','Hair Accessories','Sunglasses','Watches','Mittens & Booties Sets']),
+    kidsGroup('kids-toys', 'Toys & Games', ['Soft Toys','Dolls & Dollhouses','Action Figures','Toy Cars & Vehicles','Remote Control Toys','Building Blocks & Construction','Puzzles','Board & Card Games','Educational Toys','Pretend Play Sets','Musical Toys','Art & Craft Kits','Outdoor Toys','Ride-On Toys','Bath Toys','Rattles & Infant Toys']),
 ];
 
 // ── EXPORT ────────────────────────────────────────────────────────────────────

@@ -15,16 +15,18 @@ const notMarkedFor = (other: string) => `NOT EXISTS (
   JOIN attribute_options o ON o.id = v.option_id
   WHERE v.product_id = p.id AND o.value = '${other}')`;
 const forGender = (own: string, other: string) => `(${IS_KIDS} AND (${GROUP} IN ('${own}', 'unisex clothing')
-  OR (${GROUP} IN ('baby clothing', 'kids footwear', 'kids accessories') AND ${notMarkedFor(other)})))`;
+  OR (${GROUP} IN ('baby clothing', 'kids footwear', 'kids accessories', 'toys & games') AND ${notMarkedFor(other)})))`;
 
 const ALL = `(${IS_KIDS})`;
 const BOYS = forGender('boys clothing', 'Girls');
 const GIRLS = forGender('girls clothing', 'Boys');
 const BABY = `(${IS_KIDS} AND (${GROUP} = 'baby clothing'
-  OR LOWER(p.deepest_category_name) IN ('baby booties', 'mittens & booties sets')))`;
+  OR LOWER(p.deepest_category_name) IN ('baby booties', 'mittens & booties sets', 'rattles & infant toys')))`;
+const TOYS = `(${IS_KIDS} AND ${GROUP} = 'toys & games')`;
 
 const WORDS = new Map<string, string>(Object.entries({
   kid: ALL, kids: ALL, child: ALL, children: ALL, childrens: ALL, toddler: ALL, toddlers: ALL,
+  toy: TOYS, toys: TOYS,
   boy: BOYS, boys: BOYS, girl: GIRLS, girls: GIRLS,
   baby: BABY, babies: BABY, infant: BABY, infants: BABY, newborn: BABY,
 }));
