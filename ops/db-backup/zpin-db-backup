@@ -1,0 +1,41 @@
+#!/bin/bash
+# Dumps zpin_ecommerce, proves the dump restores, then keeps it for 14 days.
+# Runs as the postgres user from zpin-db-backup.timer. See README.md.
+# ponytail: full dump + full test restore every hour; fine at tens of MB. Once a run
+# takes minutes, test-restore once a day or move to WAL archiving.
+set -euo pipefail
+umask 077
+
+DB=zpin_ecommerce
+CHECK_DB=zpin_backup_check
+DIR=/var/backups/zpin
+KEEP_DAYS=14
+
+exec 9>"$DIR/.lock"
+flock -n 9 || { echo "another backup is still running"; exit 1; }
+
+tmp="$DIR/.partial.dump"
+cleanup() { rm -f "$tmp"; dropdb --if-exists --force "$CHECK_DB"; }
+trap cleanup EXIT
+
+count_tables() { psql -d "$1" -XAtc "select count(*) from pg_class where relkind in ('r','p') and relnamespace = 'public'::regnamespace"; }
+
+pg_dump -Fc -d "$DB" -f "$tmp"
+
+dropdb --if-exists --force "$CHECK_DB"
+createdb -T template0 "$CHECK_DB"
+# Copies of customer data: nobody but postgres may connect to the check database.
+psql -d postgres -XAtqc "revoke connect on database $CHECK_DB from public"
+pg_restore --exit-on-error -d "$CHECK_DB" "$tmp"
+
+live=$(count_tables "$DB"); restored=$(count_tables "$CHECK_DB")
+[ "$live" = "$restored" ] || { echo "restored $restored tables, live has $live"; exit 1; }
+for t in users products; do
+  [ "$(psql -d "$CHECK_DB" -XAtc "select exists(select 1 from $t)")" = t ] || { echo "$t is empty in the backup"; exit 1; }
+done
+
+out="$DIR/${DB}_$(date -u +%Y%m%d_%H%M%S).dump"
+mv "$tmp" "$out"
+# Only reached after a good backup, so a broken job never deletes the last good files.
+find "$DIR" -maxdepth 1 -name "${DB}_*.dump" -mtime +"$KEEP_DAYS" -delete
+echo "ok $(basename "$out") $(stat -c %s "$out") bytes, $restored tables restored"

@@ -1,0 +1,14 @@
+#!/bin/bash
+# Mails ZPIN's own mailbox through the ecom container's mail settings. No log text in the mail.
+# ponytail: no mail if the whole server or the ecom container is down; add an outside monitor for that.
+exec docker exec -i zpin-ecom node - <<'JS'
+const e = process.env;
+require('/app/node_modules/nodemailer').createTransport({
+  host: e.SMTP_HOST, port: Number(e.SMTP_PORT), secure: e.SMTP_SECURE === 'true',
+  auth: { user: e.SMTP_USER, pass: e.SMTP_PASS },
+}).sendMail({
+  from: e.SMTP_FROM || e.SMTP_USER, to: e.SMTP_USER,
+  subject: 'ZPIN: database backup FAILED',
+  text: 'The hourly database backup failed. On the server run:\n\njournalctl -u zpin-db-backup -n 50\n',
+}).then(() => console.log('alert sent'), (err) => { console.error(err.message); process.exit(1); });
+JS

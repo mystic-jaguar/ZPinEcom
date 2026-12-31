@@ -1,0 +1,6 @@
+[Unit]
+Description=Email the ZPIN mailbox that a database backup failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/zpin-db-backup-alert

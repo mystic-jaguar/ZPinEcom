@@ -1,0 +1,13 @@
+[Unit]
+Description=ZPIN database backup with test restore
+After=postgresql.service
+OnFailure=zpin-db-backup-alert.service
+
+[Service]
+Type=oneshot
+User=postgres
+WorkingDirectory=/var/backups/zpin
+ExecStart=/usr/local/bin/zpin-db-backup
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15min
