@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Heart, ShoppingCart } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, View } from 'react-native';
@@ -13,6 +13,9 @@ export default function WishlistScreen() {
     const router = useRouter();
     const { wishlistItems, removeFromWishlist, refreshWishlist } = useWishlist();
     const [refreshing, setRefreshing] = useState(false);
+
+    // Drops products deleted since the app was opened.
+    useFocusEffect(useCallback(() => { refreshWishlist(); }, [refreshWishlist]));
 
     const onRefresh = useCallback(async () => {
         setRefreshing(true);

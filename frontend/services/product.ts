@@ -1,5 +1,5 @@
 import { LocationInfo, PaginationObject, ProductObject } from '../types/types';
-import { forget, peek, remember } from '../utils/seenProducts';
+import { dropGone, forget, peek, remember, stillThere } from '../utils/seenProducts';
 import apiClient, { handleApiError } from './api';
 
 export interface ProductListParams {
@@ -31,8 +31,11 @@ export interface Shop {
 }
 
 apiClient.interceptors.response.use((r) => {
-    remember(r.data?.products);
-    remember(r.data?.related);
+    for (const key of ['products', 'related']) {
+        if (!Array.isArray(r.data?.[key])) continue;
+        r.data[key] = dropGone(r.data[key]);
+        remember(r.data[key]);
+    }
     return r;
 });
 
@@ -101,6 +104,7 @@ export const productService = {
                 price: Number(product.price) || 0,
                 categoryPath: product.categoryPath || 'All',
             } as ProductObject;
+            stillThere(id);
             remember([full]);
             return full;
         } catch (error: any) {

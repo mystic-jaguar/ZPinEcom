@@ -188,6 +188,33 @@ describe('GET /products/fresh-categories', () => {
 
 // ─── 2.5  GET /products/:id — product detail ──────────────────────────────────
 
+describe('POST /products/gone', () => {
+  const here = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
+  const deleted = 'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
+
+  it('returns only the ids that are no longer in the shop', async () => {
+    getDbMock().mockResolvedValueOnce({ rows: [{ id: here }] });
+    const res = await request(app).post(`${BASE}/gone`).send({ ids: [here, deleted] });
+    expect(res.status).toBe(200);
+    expect(res.body.gone).toEqual([deleted]);
+  });
+
+  it('refuses anything but a short list of product ids, without asking the database', async () => {
+    for (const ids of [undefined, here, ["' OR 1=1 --"], [{}], Array(501).fill(here)]) {
+      const res = await request(app).post(`${BASE}/gone`).send({ ids });
+      expect(res.status).toBe(400);
+    }
+    expect(getDbMock()).not.toHaveBeenCalled();
+  });
+
+  it('a database error is an error, never "all gone"', async () => {
+    getDbMock().mockRejectedValueOnce(new Error('down'));
+    const res = await request(app).post(`${BASE}/gone`).send({ ids: [here] });
+    expect(res.status).toBe(500);
+    expect(res.body.gone).toBeUndefined();
+  });
+});
+
 describe('GET /products/:id', () => {
   const uuid = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
 

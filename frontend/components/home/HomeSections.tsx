@@ -8,6 +8,7 @@ import { createStyles, colors, fonts, palette, radius, s } from '../../constants
 import { FlashDeal } from '../../services/flashDeals';
 import { productService } from '../../services/product';
 import HomeArt, { ArtKind } from './HomeArt';
+import { useDropGone } from '../../hooks/useDropGone';
 import { Text } from '../ui/ScaledText';
 
 /**
@@ -40,10 +41,12 @@ const fmt = (n: number) => `₹${(Number(n) || 0).toLocaleString('en-IN')}`;
 /**
  * Live products for one category. No hardcoded fallback: invented cards stayed
  * visible after every seller was suspended and led nowhere. A row with no live
- * products hides itself.
+ * products hides itself. A higher `version` asks the shop again; what is on screen
+ * stays until the answer is in, and stays if there is none (offline).
  */
-function useCategoryItems(category: string, limit: number): Item[] {
+function useCategoryItems(category: string, limit: number, version: number): Item[] {
     const [items, setItems] = useState<Item[]>([]);
+    useDropGone(setItems);
 
     useEffect(() => {
         let cancelled = false;
@@ -59,9 +62,9 @@ function useCategoryItems(category: string, limit: number): Item[] {
                     nav: { productId: String(p.productId) },
                 })));
             })
-            .catch(() => setItems([]));
+            .catch(() => undefined);
         return () => { cancelled = true; };
-    }, [category, limit]);
+    }, [category, limit, version]);
 
     return items;
 }
@@ -121,10 +124,10 @@ const WIDE_TILES: { tag: string; label: string; sub: string; art: ArtKind; nav: 
     { tag: 'ACTIVE LIFE', label: 'Sportswear', sub: 'Gear that moves with you.', art: 'sports', nav: { categoryName: 'Fashion', subCategoryName: 'Sportswear' } },
 ];
 
-export function ExploreCategories() {
+export function ExploreCategories({ version }: { version: number }) {
     const go = useNav();
-    const ethnic = useCategoryItems('Ethnic', 6);
-    const tech = useCategoryItems('Watches', 4);
+    const ethnic = useCategoryItems('Ethnic', 6, version);
+    const tech = useCategoryItems('Watches', 4, version);
     const dropWidth = s(150);
 
     return (
@@ -291,10 +294,10 @@ const WATCH_ICONS = [
     { label: 'Handbags', Icon: Briefcase, sub: 'Bags & Backpacks' },
 ];
 
-export function EssentialsGrid() {
+export function EssentialsGrid({ version }: { version: number }) {
     const go = useNav();
-    const appliances = useCategoryItems('Home Improvement', 5);
-    const beauty = useCategoryItems('Beauty', 5);
+    const appliances = useCategoryItems('Home Improvement', 5, version);
+    const beauty = useCategoryItems('Beauty', 5, version);
     const cardWidth = s(130);
 
     // A plain render function, not a component: declaring a component inside the
@@ -380,9 +383,10 @@ const TRY_BEFORE = [
  * `deals` is the home screen's already-fetched flash-deal list — passed in rather
  * than re-fetched so Bargain Deals costs no extra request.
  */
-export function DiscoverSection({ deals, areaLabel }: { deals: FlashDeal[]; areaLabel: string }) {
+export function DiscoverSection({ deals, areaLabel, version }: { deals: FlashDeal[]; areaLabel: string; version: number }) {
     const go = useNav();
     const [popular, setPopular] = useState<Item[]>([]);
+    useDropGone(setPopular);
 
     useEffect(() => {
         let cancelled = false;
@@ -398,9 +402,9 @@ export function DiscoverSection({ deals, areaLabel }: { deals: FlashDeal[]; area
                     nav: { productId: String(p.productId) },
                 })));
             })
-            .catch(() => setPopular([]));
+            .catch(() => undefined);
         return () => { cancelled = true; };
-    }, []);
+    }, [version]);
 
     // Bargain Deals is a live-deal section, not editorial copy: with no active
     // flash deal there is nothing to advertise, so it hides itself entirely

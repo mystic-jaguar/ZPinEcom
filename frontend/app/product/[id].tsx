@@ -26,6 +26,8 @@ import apiClient, { tokenManager } from '../../services/api';
 import { productService } from '../../services/product';
 import { recentlyViewed, RecentProduct } from '../../services/recentlyViewed';
 import { toRecent } from '../../utils/refreshRecent';
+import { isGone, onGone } from '../../utils/seenProducts';
+import { useDropGone } from '../../hooks/useDropGone';
 import * as ImagePicker from 'expo-image-picker';
 import { MAX_REVIEW_IMAGES, reviewService } from '../../services/review';
 import { userService } from '../../services/user';
@@ -91,6 +93,7 @@ export default function ProductDetails() {
     const [known] = useState(() => productService.peek(productId));
     const [product, setProduct] = useState<ProductObject | null>(known ?? null);
     const [relatedProducts, setRelatedProducts] = useState<ProductObject[]>([]);
+    useDropGone(setRelatedProducts);
     const [reviews, setReviews] = useState<ReviewObject[]>([]);
     const [myReview, setMyReview] = useState<ReviewObject | null>(null);
     const [reviewTotal, setReviewTotal] = useState(0);
@@ -139,6 +142,9 @@ export default function ProductDetails() {
             setRatingCounts({});
         }
     };
+
+    // Deleted while this page is open.
+    useEffect(() => onGone(() => { if (isGone(productId)) setError('Product not found'); }), [productId]);
 
     useEffect(() => {
         if (productId) {

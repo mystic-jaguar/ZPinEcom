@@ -42,6 +42,16 @@ export const productListLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Once a minute per open app. Its own counter, so shoppers behind one mobile-network
+// address never lose product lists to it.
+export const goneLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: isProd ? 120 : 10000,
+  message: json429('Too many requests. Please try again shortly.'),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // ── Order creation — prevent order spam ──────────────────────────────────────
 // Production: 20/hour | Development: unlimited
 export const orderCreateLimiter = rateLimit({

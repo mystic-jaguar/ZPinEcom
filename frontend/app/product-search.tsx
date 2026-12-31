@@ -7,6 +7,7 @@ import SkeletonCard from '../components/product/SkeletonCard';
 import { EmptyState, ProductCard, ZText, isNewProduct } from '../components/ui';
 import { createStyles, colors, fonts, palette, radius, productGridCardWidth } from '../constants/theme';
 import { useSearch } from '../context/SearchContext';
+import { useDropGone } from '../hooks/useDropGone';
 import apiClient from '../services/api';
 import { ProductObject } from '../types/types';
 import { productOneLiner } from '../utils/productDetail';
@@ -20,6 +21,8 @@ export default function ProductSearchScreen() {
     const [searchQuery, setSearchQuery] = useState('');
     const [searchResults, setSearchResults] = useState<ProductObject[]>([]);
     const [relatedProducts, setRelatedProducts] = useState<ProductObject[]>([]);
+    useDropGone(setSearchResults);
+    useDropGone(setRelatedProducts);
     const [loading, setLoading] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const searchTimeout = React.useRef<ReturnType<typeof setTimeout> | null>(null);

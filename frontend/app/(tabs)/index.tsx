@@ -3,7 +3,7 @@ import { cldImage } from '../../constants/cloudinary';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ArrowRight, ChevronDown, Heart, MapPin, Search, ShoppingBag, Star, Store, Tag, Zap } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Dimensions, Linking, NativeScrollEvent, NativeSyntheticEvent, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { ActivityIndicator, AppState, Dimensions, Linking, NativeScrollEvent, NativeSyntheticEvent, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { Loader, OpeningScreen } from '../../components/common/Loader';
 import { useOpeningPlayed } from '../../components/common/LoaderArt';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,6 +18,7 @@ import { ComingSoonScreen } from '../../components/common/ZoneScreens';
 import { useZone } from '../../context/ZoneContext';
 import { createStyles, colors, fonts, palette, radius, shadow, productGridCardWidth } from '../../constants/theme';
 import { useSearch } from '../../context/SearchContext';
+import { useDropGone } from '../../hooks/useDropGone';
 import { FlashDeal, flashDealService } from '../../services/flashDeals';
 import { PromoBanner, bannerService } from '../../services/banners';
 import { productService } from '../../services/product';
@@ -144,6 +145,7 @@ function HomeFeed() {
     const bannerRef = useRef<ScrollView>(null);
     const [bannerIndex, setBannerIndex] = useState(0);
     const [recentProducts, setRecentProducts] = useState<RecentProduct[]>([]);
+    useDropGone(setRecentProducts);
     // Refresh on every focus — coming back from a product page must show it first.
     useFocusEffect(useCallback(() => {
         // Same list → same state: coming back must not redraw the whole feed for nothing.
@@ -159,9 +161,12 @@ function HomeFeed() {
     const [comingSoonModal, setComingSoonModal] = useState<{ visible: boolean; name: string }>({ visible: false, name: '' });
     const lastFetchRef = useRef(0);
     const STALE_MS = 5 * 60 * 1000;
+    // Raised to make the category rows further down ask the shop again.
+    const [version, setVersion] = useState(0);
 
     // "For you" personalized infinite grid state
     const [forYou, setForYou] = useState<any[]>([]);
+    useDropGone(setForYou);
     const [forYouLoading, setForYouLoading] = useState(true);
     const [forYouLoadingMore, setForYouLoadingMore] = useState(false);
     const [forYouDone, setForYouDone] = useState(false);
@@ -183,17 +188,21 @@ function HomeFeed() {
         fyPage.current = 0; fyHasMore.current = true; fyCount.current = 0; fySeen.current.clear();
         setForYouDone(false);
         loadForYou(false);
+        loadBanners();
+        setVersion(v => v + 1);
+        recentlyViewed.refresh(true).then(setRecentProducts);
         await fetchProducts();
         setRefreshing(false);
     };
 
     // Flash deals load independently of location/products — an empty list simply
     // hides the strip.
-    useEffect(() => {
+    const loadBanners = () => {
         flashDealService.getFlashDeals().then(setFlashDeals).catch(() => setFlashDeals([]));
         bannerService.getBanners('top_carousel').then(setPromoBanners).catch(() => setPromoBanners([]));
         bannerService.getBanners('feed_inline').then(setFeedBanners).catch(() => setFeedBanners([]));
-    }, []);
+    };
+    useEffect(loadBanners, []);
 
     // Zone is already resolved (see HomeScreen), so the first fetch is filtered.
     useEffect(() => { fetchProducts(); }, []);
@@ -245,14 +254,23 @@ function HomeFeed() {
         }
     };
 
-    const hasMountedRef = useRef(false);
+    // Home stays open for days in the background: new products, prices and photos.
+    // (Deleted products leave within a minute, see useGoneCheck.) Quiet: no loader, and the page keeps its place.
+    const refreshIfStale = useRef(() => {});
+    refreshIfStale.current = () => {
+        // 0 = the first load is still running.
+        if (!lastFetchRef.current || Date.now() - lastFetchRef.current <= STALE_MS) return;
+        lastFetchRef.current = Date.now();
+        fetchProducts();
+        loadBanners();
+        setVersion(v => v + 1);
+        loadForYou(false, true);
+    };
     useFocusEffect(
         useCallback(() => {
-            if (!hasMountedRef.current) {
-                hasMountedRef.current = true;
-                return;
-            }
-            if (Date.now() - lastFetchRef.current > STALE_MS) fetchProducts();
+            refreshIfStale.current();
+            const sub = AppState.addEventListener('change', (state) => { if (state === 'active') refreshIfStale.current(); });
+            return () => sub.remove();
         }, [])
     );
 
@@ -270,16 +288,19 @@ function HomeFeed() {
 
     // Load one page of the "For you" feed. The first (append=false) load leads with
     // products matched to recent searches, so the feed is personalized up top.
-    const loadForYou = useCallback(async (append: boolean) => {
+    // `quiet` replaces the pages already on screen in one go, without the loader.
+    const loadForYou = useCallback(async (append: boolean, quiet = false) => {
         if (fyFetching.current || (append && (!fyHasMore.current || fyCount.current >= FORYOU_MAX))) return;
         fyFetching.current = true;
-        if (append) setForYouLoadingMore(true); else setForYouLoading(true);
+        if (append) setForYouLoadingMore(true); else if (!quiet) setForYouLoading(true);
         try {
             const nextPage = append ? fyPage.current + 1 : 1;
+            const pages = quiet ? Math.max(1, fyPage.current) : 1;
             const lead = !append && recentSearches.length
                 ? await productService.getRecommended(recentSearches, 10).catch(() => [])
                 : [];
-            const res = await productService.getProducts({ page: nextPage, limit: FORYOU_PAGE_SIZE });
+            const res = await productService.getProducts({ page: nextPage, limit: FORYOU_PAGE_SIZE * pages });
+            if (quiet) fySeen.current.clear();
             const incoming = [...lead, ...(res.products || [])];
             // Mark as seen inside the filter: `lead` and `res.products` overlap (a
             // recommended product also shows up in the general page), and a filter-then-add
@@ -293,13 +314,14 @@ function HomeFeed() {
             const prevCount = append ? fyCount.current : 0;
             const toAdd = fresh.slice(0, Math.max(0, FORYOU_MAX - prevCount));
             fyCount.current = prevCount + toAdd.length;
-            fyPage.current = nextPage;
+            fyPage.current = quiet ? pages : nextPage;
             fyHasMore.current = !!res.pagination?.hasNextPage;
-            setForYou(prev => (append ? [...prev, ...toAdd] : toAdd));
+            // Same answer → same state: a quiet refresh must not redraw the grid for nothing.
+            setForYou(prev => (append ? [...prev, ...toAdd] : JSON.stringify(prev) === JSON.stringify(toAdd) ? prev : toAdd));
             setForYouDone(fyCount.current >= FORYOU_MAX || !fyHasMore.current);
         } catch (e) {
             console.warn('loadForYou failed:', e);
-            if (!append) fyHasMore.current = false;
+            if (!append && !quiet) fyHasMore.current = false;
         } finally {
             setForYouLoading(false);
             setForYouLoadingMore(false);
@@ -612,7 +634,7 @@ function HomeFeed() {
                     Port of the website's FlashDealsSection in the app's theme. */}
                 {flashDeals.length > 0 && <FlashDealsPanel deals={flashDeals} />}
 
-                <EssentialsGrid />
+                <EssentialsGrid version={version} />
 
                 {/* Fresh Arrivals */}
                 <SectionHeader eyebrow="Just dropped" title="Fresh arrivals" style={styles.section} />
@@ -669,9 +691,9 @@ function HomeFeed() {
                         })}
                 </View>
 
-                <ExploreCategories />
+                <ExploreCategories version={version} />
 
-                <DiscoverSection deals={flashDeals} areaLabel={locationLabel} />
+                <DiscoverSection deals={flashDeals} areaLabel={locationLabel} version={version} />
 
                 {/* For you — personalized infinite grid */}
                 <SectionHeader

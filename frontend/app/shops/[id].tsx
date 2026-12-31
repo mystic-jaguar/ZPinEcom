@@ -11,6 +11,7 @@ import { cldImage } from '../../constants/cloudinary';
 import { colors, createStyles, fonts, palette, productGridCardWidth, radius } from '../../constants/theme';
 import { useRequireAuth } from '../../context/AuthPromptContext';
 import { useWishlist } from '../../context/WishlistContext';
+import { useDropGone } from '../../hooks/useDropGone';
 import { productService, Shop } from '../../services/product';
 import { ProductObject } from '../../types/types';
 import { productOneLiner } from '../../utils/productDetail';
@@ -26,6 +27,7 @@ export default function ShopScreen() {
 
     const [shop, setShop] = useState<Shop | null>(null);
     const [products, setProducts] = useState<ProductObject[]>([]);
+    useDropGone(setProducts);
     const [total, setTotal] = useState(0);
     const [page, setPage] = useState(1);
     const [hasMore, setHasMore] = useState(false);

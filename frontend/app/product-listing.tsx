@@ -10,6 +10,7 @@ import { EmptyState, ProductCard, ZButton, ZText, isNewProduct } from '../compon
 import { CATEGORY_DATA, CategoryNode } from '../constants/categories';
 import { createStyles, colors, fonts, palette, radius, productGridCardWidth } from '../constants/theme';
 import { useSearch } from '../context/SearchContext';
+import { useDropGone } from '../hooks/useDropGone';
 import { useWishlist } from '../context/WishlistContext';
 import { useRequireAuth } from '../context/AuthPromptContext';
 import { productService, ProductListParams } from '../services/product';
@@ -44,6 +45,7 @@ export default function ProductListing() {
     const requireAuth = useRequireAuth();
 
     const [products, setProducts] = useState<ProductObject[]>([]);
+    useDropGone(setProducts);
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
     const [error, setError] = useState<string | null>(null);

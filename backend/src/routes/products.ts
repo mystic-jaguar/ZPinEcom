@@ -2,7 +2,7 @@ import { Request, Response, Router } from 'express';
 import jwt from 'jsonwebtoken';
 import { pool } from '../db';
 import { authenticate, AuthRequest } from '../middleware/auth';
-import { productListLimiter, reviewLimiter, reviewUploadLimiter } from '../middleware/rateLimits';
+import { goneLimiter, productListLimiter, reviewLimiter, reviewUploadLimiter } from '../middleware/rateLimits';
 import { generateId } from '../utils/id';
 import { expandToken, tokenize } from '../utils/searchSynonyms';
 import { AUTO_HIDE_THRESHOLD } from '../utils/moderationSchema';
@@ -25,8 +25,9 @@ const TTL_PRODUCT = 7200;       // 2h — individual product (revalidated per hi
 const TTL_PRODUCT_LIST = 60;    // 1m — paginated lists / categories
 const TTL_SEARCH = 60;          // 1m — search results
 const TTL_REVIEWS = 1800;       // 30m — reviews
-const TTL_FRESH_CAT = 7200;     // 2h — fresh categories
-const TTL_NEARBY = 3600;        // 1h — nearby categories
+// Deleted products (admin website) must not keep their photo and count here for hours.
+const TTL_FRESH_CAT = 60;       // 1m — fresh categories
+const TTL_NEARBY = 60;          // 1m — nearby categories
 
 // Colour/design variants are separate product rows sharing a variant_group_id
 // (2026-08-03 decision). Listings must show ONE card per group, or a jacket in
@@ -551,6 +552,31 @@ router.get('/search', productListLimiter, async (req: Request, res: Response): P
     res.json(response);
   } catch (err) {
     logger.error('search_error', { error: (err as any)?.message ?? String(err) });
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// POST /api/v1/products/gone { ids } — which of these are no longer in the shop (deleted,
+// unapproved, seller suspended). Every open app asks this once a minute for what it has on
+// screen, so it is one primary-key lookup and never cached.
+const MAX_GONE_IDS = 500;
+router.post('/gone', goneLimiter, async (req: Request, res: Response): Promise<void> => {
+  const ids = req.body?.ids;
+  if (!Array.isArray(ids) || ids.length > MAX_GONE_IDS || !ids.every((id) => typeof id === 'string' && PRODUCT_ID_REGEX.test(id))) {
+    res.status(400).json({ success: false, message: `ids must be a list of at most ${MAX_GONE_IDS} product ids` });
+    return;
+  }
+  try {
+    const { rows } = await pool.query(
+      `SELECT p.id FROM products p WHERE p.id = ANY($1::uuid[]) AND p.is_approved = true
+         AND EXISTS (SELECT 1 FROM users su WHERE su.id = p.user_id AND su.is_active IS NOT FALSE AND su.deleted_at IS NULL)`,
+      [ids]
+    );
+    const there = new Set(rows.map((r: any) => String(r.id)));
+    res.json({ success: true, gone: ids.filter((id) => !there.has(id.toLowerCase())) });
+  } catch (err) {
+    // Never answer "gone" on a database error: that would empty every open app.
+    logger.error('gone_error', { error: (err as any)?.message ?? String(err) });
     res.status(500).json({ success: false, message: 'Server error' });
   }
 });
