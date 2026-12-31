@@ -141,6 +141,21 @@ const homeLiving = [
     node('home-improvement', 'Home Improvement', ['Tools & Hardware','Electrical Fittings','Plumbing Essentials','Repair & Maintenance'].map(n=>leaf('hi-'+n.toLowerCase().replace(/\s/g,'-'),n))),
 ];
 
+// ── KIDS ──────────────────────────────────────────────────────────────────────
+// Same names as the database (website-vendor seed_kids_categories.sql).
+
+const kidsGroup = (id: string, name: string, leaves: string[]) =>
+    node(id, name, leaves.map(n => leaf(`${id}-${n.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, n)));
+
+const kids = [
+    kidsGroup('kids-boys', 'Boys Clothing', ['T-Shirts','Shirts','Jeans','Trousers & Joggers','Shorts','Sweatshirts & Hoodies','Jackets & Sweaters','Clothing Sets','Kurtas & Kurta Sets','Sherwanis','Suits & Blazers','Nightwear','Innerwear','Sportswear','Swimwear']),
+    kidsGroup('kids-girls', 'Girls Clothing', ['Dresses & Frocks','Tops & T-Shirts','Jeans','Leggings & Trousers','Skirts & Shorts','Jumpsuits','Sweatshirts & Hoodies','Jackets & Sweaters','Clothing Sets','Kurta Sets','Lehengas','Gowns','Nightwear','Innerwear','Sportswear','Swimwear']),
+    kidsGroup('kids-unisex', 'Unisex Clothing', ['T-Shirts','Sweatshirts & Hoodies','Joggers','Jackets & Sweaters','Nightwear','Costumes']),
+    kidsGroup('kids-baby', 'Baby Clothing', ['Rompers & Onesies','Bodysuits','T-Shirts & Tops','Bottoms','Frocks','Sets','Ethnic Wear','Sleepwear','Winter Wear']),
+    kidsGroup('kids-footwear', 'Kids Footwear', ['Casual Shoes','Sports Shoes','School Shoes','Sandals','Flip-Flops & Clogs','Boots','Ballerinas','Baby Booties']),
+    kidsGroup('kids-accessories', 'Kids Accessories', ['School Bags','Caps & Hats','Socks','Belts','Hair Accessories','Sunglasses','Watches','Mittens & Booties Sets']),
+];
+
 // ── EXPORT ────────────────────────────────────────────────────────────────────
 
 export const CATEGORY_DATA: CategoryNode[] = [
@@ -152,6 +167,12 @@ export const CATEGORY_DATA: CategoryNode[] = [
             node('men', 'Men', [menCasual, menEthnic, menSportswear, menWorkwear, menEssentials]),
             node('women', 'Women', [womenWestern, womenEthnic, womenFusion, womenEssentials, womenSportswear]),
         ],
+    },
+    {
+        id: 'kids',
+        name: 'Kids',
+        icon: 'smile',
+        children: kids,
     },
     {
         id: 'footwear',
@@ -178,3 +199,24 @@ export const CATEGORY_DATA: CategoryNode[] = [
         children: homeLiving,
     },
 ];
+
+// Trees where the same name sits in several branches ("T-Shirts" under men, women
+// and kids). Their names match the database, so listings can be limited to a branch.
+// The other trees use shorter names here than in the database, so they are not.
+const SCOPED_ROOTS = ['fashion', 'footwear', 'kids'];
+
+/** Ancestor names -> the `path` param of /product-listing; undefined = search by name only. */
+export const listingPath = (ancestors: string[]): string | undefined =>
+    SCOPED_ROOTS.includes((ancestors[0] ?? '').toLowerCase()) ? ancestors.join('>') : undefined;
+
+/** Node reached by walking `names` from the top; null if any step is missing. */
+export const findByPath = (names: string[]): CategoryNode | null => {
+    let nodes: CategoryNode[] | undefined = CATEGORY_DATA;
+    let found: CategoryNode | null = null;
+    for (const name of names) {
+        found = nodes?.find((n) => n.name.toLowerCase() === name.toLowerCase()) ?? null;
+        if (!found) return null;
+        nodes = found.children;
+    }
+    return found;
+};

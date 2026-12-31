@@ -25,9 +25,11 @@ import { productService } from '../../services/product';
 import { RecentProduct, recentlyViewed } from '../../services/recentlyViewed';
 import { productOneLiner } from '../../utils/productDetail';
 import { Text } from '../../components/ui/ScaledText';
+import { listingPath } from '../../constants/categories';
 
 const CATEGORIES: { id: string; name: string; art: ArtKind }[] = [
     { id: 'fashion', name: 'Fashion', art: 'fashion' },
+    { id: 'kids', name: 'Kids', art: 'kids' },
     { id: 'footwear', name: 'Footwear', art: 'footwear' },
     { id: 'accessories', name: 'Accessories', art: 'accessories' },
     { id: 'beauty', name: 'Beauty', art: 'beauty' },
@@ -43,7 +45,7 @@ const FRESH_ARRIVALS = [
 const NEARBY_FALLBACK = [
     { id: '1', name: 'Men', image: require('../../assets/images/men_icon.jpg'), category: 'Fashion', subCategory: 'Men', count: null as number | null },
     { id: '2', name: 'Women', image: require('../../assets/images/women_icon.jpg'), category: 'Fashion', subCategory: 'Women', count: null as number | null },
-    { id: '3', name: 'Kids', image: 'https://images.unsplash.com/photo-1519457431-44ccd64a579b?auto=format&fit=crop&w=200&q=80', category: 'Fashion', subCategory: 'Kids', count: 0 as number | null },
+    { id: '3', name: 'Kids', image: 'https://images.unsplash.com/photo-1519457431-44ccd64a579b?auto=format&fit=crop&w=200&q=80', category: 'Kids', subCategory: 'Kids', count: 0 as number | null },
     { id: '4', name: 'Makeup', image: require('../../assets/images/makeup_icon.jpg'), category: 'Beauty', subCategory: 'Makeup', count: null as number | null },
 ];
 
@@ -230,6 +232,7 @@ function HomeFeed() {
                         color: CARD_COLORS[i % CARD_COLORS.length],
                         category: rootCat,
                         subCategory: cat.name,
+                        path: listingPath(pathArr.slice(0, -1).map((c: any) => String(c?.name ?? ''))),
                     };
                 }));
             }
@@ -274,8 +277,8 @@ function HomeFeed() {
         }, [])
     );
 
-    const handleProductNav = (category: string, subCategory?: string) => {
-        router.push({ pathname: '/product-listing', params: { categoryName: category, subCategoryName: subCategory } });
+    const handleProductNav = (category: string, subCategory?: string, path?: string) => {
+        router.push({ pathname: '/product-listing', params: { categoryName: category, subCategoryName: subCategory, path } });
     };
 
     const handleNearbyNav = (item: any) => {
@@ -640,7 +643,7 @@ function HomeFeed() {
                 <SectionHeader eyebrow="Just dropped" title="Fresh arrivals" style={styles.section} />
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hList}>
                     {freshArrivals.map((item) => (
-                        <Pressable key={item.id} style={styles.freshCard} onPress={() => handleProductNav(item.category, item.subCategory)}>
+                        <Pressable key={item.id} style={styles.freshCard} onPress={() => handleProductNav(item.category, item.subCategory, (item as any).path)}>
                             <HomeArt kind={item.art} size={60} style={styles.freshImage} />
                             <View style={styles.freshOverlay}>
                                 <Text style={styles.freshName} numberOfLines={1}>{item.name}</Text>

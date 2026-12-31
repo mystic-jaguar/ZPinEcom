@@ -36,11 +36,12 @@ import { ProductObject, ReviewObject } from '../../types/types';
 import { useCountdown } from '../flash-deals';
 import { productOneLiner } from '../../utils/productDetail';
 import { Text, TextInput } from '../../components/ui/ScaledText';
+import { sortSizes } from '../../utils/sizes';
 
 /** First size that can be bought; '' when every size is sold out. */
 const sizeInStock = (p: ProductObject | undefined, size?: string) =>
     Boolean(size && p?.sizes?.includes(size) && (((p as any).sizeQuantities || {})[size] ?? 1) > 0);
-const firstSize = (p?: ProductObject) => p?.sizes?.find((s) => sizeInStock(p, s)) ?? '';
+const firstSize = (p?: ProductObject) => sortSizes(p?.sizes ?? []).find((s) => sizeInStock(p, s)) ?? '';
 
 /** Own component: the clock ticks every second, and only this may redraw for it. */
 function DealTimer({ endsAt }: { endsAt: string }) {

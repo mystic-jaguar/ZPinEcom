@@ -5,6 +5,7 @@ import { authenticate, AuthRequest } from '../middleware/auth';
 import { goneLimiter, productListLimiter, reviewLimiter, reviewUploadLimiter } from '../middleware/rateLimits';
 import { generateId } from '../utils/id';
 import { expandToken, tokenize } from '../utils/searchSynonyms';
+import { kidsWordSql } from '../utils/kidsSearch';
 import { AUTO_HIDE_THRESHOLD } from '../utils/moderationSchema';
 import { withMarkup, withoutMarkup } from '../utils/pricing';
 import { liveDealForProduct } from '../utils/flashDeals';
@@ -410,7 +411,10 @@ router.get('/search', productListLimiter, async (req: Request, res: Response): P
     // only hit if a single field contained that literal string. Match per token
     // instead — every token must appear SOMEWHERE (AND across tokens), each
     // token independently synonym-expanded and typo-corrected (OR within it).
-    const tokens = tokenize(q);
+    // "boys", "baby"... name a category, not a word in the product (utils/kidsSearch).
+    const hasKidsWord = tokenize(q).some(kidsWordSql);
+    const tokens = tokenize(q).filter((t) => !(hasKidsWord && t === 'for'));
+    const kidsRank: string[] = [];
     const params: any[] = [`%${escapeLike(normalized)}%`, `%${escapeLike(spaced)}%`];
 
     // Fields a token may match. brand and search_tags were never searched at
@@ -424,12 +428,15 @@ router.get('/search', productListLimiter, async (req: Request, res: Response): P
     // still ranks by what the user meant.
     const corrected: string[] = [];
     const tokenClauses = (tokens.length > 0 ? tokens : [q.toLowerCase()]).map((tok) => {
-      const expansions = expandToken(tok);
+      const kidsSql = kidsWordSql(tok);
+      if (kidsSql) kidsRank.push(kidsSql);
+      const expansions = kidsSql ? [tok] : expandToken(tok);
       corrected.push(expansions[0] ?? tok);
       const ors = expansions.map((t) => {
         params.push(`%${escapeLike(t)}%`);
         return fieldMatch(params.length);
       });
+      if (kidsSql) ors.push(kidsSql);
       return `(${ors.join(' OR ')})`;
     });
 
@@ -449,7 +456,8 @@ router.get('/search', productListLimiter, async (req: Request, res: Response): P
     params.push(correctedQuery);                       // tsquery
     const pTsq = params.length;
 
-    const RELEVANCE = `
+    const RELEVANCE = `${kidsRank.length ? `
+      (CASE WHEN ${kidsRank.join(' AND ')} THEN 1 ELSE 0 END) DESC,` : ''}
       (CASE
          WHEN LOWER(p.product_name) = $${pExact} THEN 3
          WHEN LOWER(p.product_name) LIKE $${pPrefix} THEN 2
@@ -586,12 +594,14 @@ router.post('/gone', goneLimiter, async (req: Request, res: Response): Promise<v
 // filtered by the 4 nearby categories: Men, Women, Kids, Makeup
 router.get('/nearby', async (req: Request, res: Response): Promise<void> => {
   const zone = catalogZone(req.query.pincode);
-  // lat/lng accepted for future geo-filtering; currently returns category counts
+  // Each tile opens the listing for `subCategory`, so it is counted the same way:
+  // an exact name anywhere in the product's category path. ("women" contains "men",
+  // which is why this is not a LIKE.)
   const NEARBY_CATEGORIES = [
-    { name: 'Men',    keywords: ['men', 'man', 'male'],          rootCategory: 'Fashion', subCategory: 'Men'    },
-    { name: 'Women',  keywords: ['women', 'woman', 'female'],    rootCategory: 'Fashion', subCategory: 'Women'  },
-    { name: 'Kids',   keywords: ['kids', 'kid', 'children', 'child', 'boy', 'girl'], rootCategory: 'Fashion', subCategory: 'Men' },
-    { name: 'Makeup', keywords: ['makeup', 'make-up', 'cosmetic', 'beauty', 'skincare', 'haircare'], rootCategory: 'Beauty', subCategory: 'Makeup' },
+    { name: 'Men',    rootCategory: 'Fashion', subCategory: 'Men'    },
+    { name: 'Women',  rootCategory: 'Fashion', subCategory: 'Women'  },
+    { name: 'Kids',   rootCategory: 'Kids',    subCategory: 'Kids'   },
+    { name: 'Makeup', rootCategory: 'Beauty',  subCategory: 'Makeup' },
   ];
 
   const cacheKey = `products:nearby${zone.key}`;
@@ -601,10 +611,11 @@ router.get('/nearby', async (req: Request, res: Response): Promise<void> => {
   try {
     const results = await Promise.all(
       NEARBY_CATEGORIES.map(async (cat) => {
-        const likeConditions = cat.keywords
-          .map((_, i) => `LOWER(p.category_path::text) LIKE $${i + 1}`)
-          .join(' OR ');
-        const params = cat.keywords.map(k => `%${k}%`);
+        const likeConditions = `EXISTS (
+          SELECT 1 FROM jsonb_array_elements(COALESCE(p.category_path::jsonb, '[]'::jsonb)) AS elem
+          WHERE LOWER(elem->>'name') = $1
+        )`;
+        const params = [cat.subCategory.toLowerCase()];
 
         const countResult = await pool.query(
           `SELECT COUNT(*) FROM products p WHERE p.is_approved = true AND EXISTS (SELECT 1 FROM users su WHERE su.id = p.user_id AND su.is_active IS NOT FALSE AND su.deleted_at IS NULL) AND ${VARIANT_PRIMARY}${zone.sql} AND (${likeConditions})`,
@@ -728,9 +739,24 @@ router.get('/category/:categoryName', productListLimiter, async (req: Request, r
     .filter(Boolean);
   const priceBandsRaw = String(req.query.priceBands || '').trim();
   const priceBands = parsePriceBands(priceBandsRaw);
+  // ?within=Fashion>Women : the category's ancestors. "T-Shirts" exists under men,
+  // women and kids, so the name alone mixes them. Older app builds don't send it.
+  // Punctuation is ignored because the app writes "Co-Ords", the database "co-ords".
+  const within = String(req.query.within || '')
+    .toLowerCase().split('>')
+    .map((n) => n.replace(/[^a-z0-9]/g, ''))
+    .filter(Boolean)
+    .slice(0, 6);
+  const withinSql = (params: any[]) => within.map((name) => {
+    params.push(name);
+    return ` AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements(COALESCE(p.category_path::jsonb, '[]'::jsonb)) AS anc
+          WHERE regexp_replace(LOWER(anc->>'name'), '[^a-z0-9]', '', 'g') = $${params.length}
+        )`;
+  }).join('');
 
   const cacheKey =
-    `products:category:${categoryName.toLowerCase()}:p${page}:l${limit}` +
+    `products:category:${categoryName.toLowerCase()}:w${within.join('>')}:p${page}:l${limit}` +
     `:s${sortKey}:r${minRating}:b${brands.join('|')}:pb${priceBandsRaw}${zone.key}`;
   const cached = await cacheGet(cacheKey);
   if (cached) { res.json(cached); return; }
@@ -754,6 +780,8 @@ router.get('/category/:categoryName', productListLimiter, async (req: Request, r
           WHERE LOWER(elem->>'name') = LOWER($1)
         )
       )`;
+
+    where += withinSql(params);
 
     // Price bands → OR group, e.g. (price >= 0 AND price < 500) OR (price >= 5000)
     // The bands the user picked are DISPLAY prices (markup included), but p.price
@@ -793,6 +821,8 @@ router.get('/category/:categoryName', productListLimiter, async (req: Request, r
 
     // Distinct brands (deepest category names) available within this category,
     // ignoring the active brand/price/rating filters so the filter UI stays complete.
+    const brandParams: any[] = [categoryName];
+    const brandWithin = withinSql(brandParams);
     const brandsResult = await pool.query(
       `SELECT DISTINCT p.deepest_category_name AS name
        FROM products p
@@ -810,9 +840,9 @@ router.get('/category/:categoryName', productListLimiter, async (req: Request, r
              ) AS elem
              WHERE LOWER(elem->>'name') = LOWER($1)
            )
-         )
+         )${brandWithin}
        ORDER BY p.deepest_category_name ASC`,
-      [categoryName]
+      brandParams
     );
 
     const pageParams = [...params, limit, offset];

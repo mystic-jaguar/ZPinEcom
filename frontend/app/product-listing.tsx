@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import FilterModal, { FilterState } from '../components/product/FilterModal';
 import SkeletonCard from '../components/product/SkeletonCard';
 import { EmptyState, ProductCard, ZButton, ZText, isNewProduct } from '../components/ui';
-import { CATEGORY_DATA, CategoryNode } from '../constants/categories';
+import { CATEGORY_DATA, CategoryNode, findByPath, listingPath } from '../constants/categories';
 import { createStyles, colors, fonts, palette, radius, productGridCardWidth } from '../constants/theme';
 import { useSearch } from '../context/SearchContext';
 import { useDropGone } from '../hooks/useDropGone';
@@ -34,7 +34,7 @@ const NO_SEARCHES: string[] = [];
 export default function ProductListing() {
     const router = useRouter();
     const params = useLocalSearchParams();
-    const { categoryName, subCategoryName } = params;
+    const { categoryName, subCategoryName, path } = params;
     // `recommend=1` renders the home page's "Recently viewed" strip in full — the
     // same getRecommended() set, not the whole catalogue.
     const recommendMode = params.recommend === '1';
@@ -66,6 +66,12 @@ export default function ProductListing() {
     const rootTarget = (subCategoryName as string) || (categoryName as string) || '';
     const effectiveCategory = activeFilter === 'All' ? rootTarget : activeFilter;
     const isAllMode = !rootTarget;
+    // Which branch to stay in: "T-Shirts" exists under men, women and kids. A tab is a
+    // child of the opened category, so that category joins the branch.
+    const branch = path ? String(path).split('>') : [];
+    const within = activeFilter === 'All'
+        ? (path as string | undefined)
+        : listingPath(path || !subCategoryName ? [...branch, rootTarget] : [String(categoryName), rootTarget]);
 
     const buildParams = useCallback((pageNum: number): ProductListParams => {
         const p: ProductListParams = {
@@ -77,8 +83,9 @@ export default function ProductListing() {
         if (filterState.priceRanges.length > 0) {
             p.priceBands = filterState.priceRanges.map(r => PRICE_BAND_MAP[r]).filter(Boolean).join(',');
         }
+        if (within) p.within = within;
         return p;
-    }, [filterState]);
+    }, [filterState, within]);
 
     const requestIdRef = useRef(0);
     const fetchingRef = useRef(false);
@@ -168,8 +175,8 @@ export default function ProductListing() {
 
     const currentCategoryNode = useMemo(() => {
         if (!rootTarget) return null;
-        return findNode(CATEGORY_DATA, rootTarget);
-    }, [rootTarget]);
+        return findByPath([...(path ? String(path).split('>') : []), rootTarget]) ?? findNode(CATEGORY_DATA, rootTarget);
+    }, [rootTarget, path]);
 
     const screenTitle = recommendMode
         ? 'Recently viewed'

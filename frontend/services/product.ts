@@ -15,6 +15,7 @@ export interface ProductListParams {
     sort?: 'relevance' | 'new' | 'price_low' | 'price_high' | 'rating';
     minRating?: number;   // 0-5; only products with avg rating >= this are returned
     brands?: string;      // comma-separated deepest-category names
+    within?: string;      // ancestor names, e.g. "Kids>Boys Clothing"
     priceBands?: string;  // comma-separated "min-max" bands, e.g. "0-500,5000-"
 }
 

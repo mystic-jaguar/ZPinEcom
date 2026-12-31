@@ -5,7 +5,7 @@ import React, { useCallback, useState } from 'react';
 import { BackHandler, Dimensions, Image, LayoutAnimation, Platform, ScrollView, StyleSheet, TouchableOpacity, UIManager, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ZText } from '../../components/ui';
-import { CATEGORY_DATA, CategoryNode } from '../../constants/categories';
+import { CATEGORY_DATA, CategoryNode, listingPath } from '../../constants/categories';
 import { categoryImageUrl } from '../../constants/cloudinary';
 import { createStyles, colors, fonts, palette, radius } from '../../constants/theme';
 import { useSearch } from '../../context/SearchContext';
@@ -16,6 +16,7 @@ import { Text, TextInput } from '../../components/ui/ScaledText';
 const CATEGORY_META: Record<string, { image: any; unit: string }> = {
     fashion: { image: { uri: 'https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=600&q=80' }, unit: 'styles' },
     footwear: { image: { uri: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=500&q=80' }, unit: 'pairs' },
+    kids: { image: { uri: 'https://images.unsplash.com/photo-1519457431-44ccd64a579b?auto=format&fit=crop&w=500&q=80' }, unit: 'styles' },
     accessories: { image: { uri: 'https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=500&q=80' }, unit: 'items' },
     beauty: { image: require('../../assets/images/beauty_icon.jpg'), unit: 'items' },
     home: { image: { uri: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=500&q=80' }, unit: 'items' },
@@ -159,10 +160,11 @@ const CategoryGridSection = ({ sectionTitle, items, onItemPress }: { sectionTitl
     );
 };
 
-const MainCategoryView = ({ category, onLeafPress }: { category: CategoryNode; onLeafPress: (name: string, rootCategory: string) => void; }) => {
+const MainCategoryView = ({ category, onLeafPress }: { category: CategoryNode; onLeafPress: (name: string, ancestors: string[]) => void; }) => {
     const [expandedSection, setExpandedSection] = useState<string | null>(category.children?.[0]?.id || null);
     const isDeepHierarchy = category.children?.some(child => child.children && child.children.length > 0);
-    const handleNodePress = (item: CategoryNode) => onLeafPress(item.name, category.name);
+    const open = (...ancestors: CategoryNode[]) => (item: CategoryNode) =>
+        onLeafPress(item.name, [category, ...ancestors].map((n) => n.name));
 
     return (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.rightScroll}>
@@ -188,10 +190,10 @@ const MainCategoryView = ({ category, onLeafPress }: { category: CategoryNode; o
                                 <View style={[styles.level3Container, gridMetrics.level3]}>
                                     {child.children.map((grandChild) => {
                                         if (grandChild.children && grandChild.children.length > 0) {
-                                            return <CategoryGridSection key={grandChild.id} sectionTitle={grandChild.name} items={grandChild.children} onItemPress={handleNodePress} />;
+                                            return <CategoryGridSection key={grandChild.id} sectionTitle={grandChild.name} items={grandChild.children} onItemPress={open(child, grandChild)} />;
                                         }
                                         return (
-                                            <TouchableOpacity key={grandChild.id} style={styles.leafRow} onPress={() => handleNodePress(grandChild)}>
+                                            <TouchableOpacity key={grandChild.id} style={styles.leafRow} onPress={() => open(child)(grandChild)}>
                                                 <View style={[gridMetrics.circle, styles.circleImage, styles.highlightedBorder, styles.leafCircle]}>
                                                     <NodeImage node={grandChild} size={40} />
                                                 </View>
@@ -206,21 +208,18 @@ const MainCategoryView = ({ category, onLeafPress }: { category: CategoryNode; o
                     );
                 })
             ) : (
-                <CategoryGridSection items={category.children || []} onItemPress={handleNodePress} />
+                <CategoryGridSection items={category.children || []} onItemPress={open()} />
             )}
             <View style={{ height: 120 }} />
         </ScrollView>
     );
 };
 
-const getAllNodes = (nodes: CategoryNode[], parentName: string = ''): { name: string; category: string }[] => {
-    let results: { name: string; category: string }[] = [];
-    nodes.forEach(n => {
-        results.push({ name: n.name, category: parentName });
-        if (n.children) results = [...results, ...getAllNodes(n.children, n.name)];
-    });
-    return results;
-};
+const getAllNodes = (nodes: CategoryNode[], ancestors: string[]): { name: string; ancestors: string[] }[] =>
+    nodes.flatMap(n => [
+        { name: n.name, ancestors },
+        ...(n.children ? getAllNodes(n.children, [...ancestors, n.name]) : []),
+    ]);
 
 export default function CategoriesScreen() {
     const router = useRouter();
@@ -251,26 +250,17 @@ export default function CategoriesScreen() {
         }, [drilledId, searchQuery])
     );
 
-    const handleLeafPress = (itemName: string, rootCategory: string) => {
+    const handleLeafPress = (itemName: string, ancestors: string[]) => {
         addSearch(itemName);
-        router.push({ pathname: '/product-listing', params: { categoryName: rootCategory, subCategoryName: itemName } });
+        router.push({ pathname: '/product-listing', params: { categoryName: ancestors[0], subCategoryName: itemName, path: listingPath(ancestors) } });
     };
 
     const searchResults = React.useMemo(() => {
         if (!searchQuery) return [];
         const q = searchQuery.trim();
-        let all: { name: string; category: string; root: string }[] = [];
-        CATEGORY_DATA.forEach(root => {
-            if (root.children) getAllNodes(root.children, root.name).forEach(l => all.push({ ...l, root: root.name }));
-        });
-        const seen = new Set<string>();
-        return all
-            .filter(l => {
-                const key = `${l.name}|${l.root}`;
-                if (seen.has(key)) return false;
-                seen.add(key);
-                return true;
-            })
+        return CATEGORY_DATA
+            .flatMap(root => getAllNodes(root.children ?? [], [root.name]))
+            .map(l => ({ ...l, category: l.ancestors[l.ancestors.length - 1] }))
             // Typo-tolerant: the parent name matches at half weight so a leaf's own
             // name always outranks its section heading.
             .map(l => ({ ...l, score: Math.max(fuzzyScore(l.name, q), fuzzyScore(l.category, q) / 2) }))
@@ -319,10 +309,10 @@ export default function CategoriesScreen() {
                 <ScrollView contentContainerStyle={styles.searchScroll}>
                     {searchResults.length > 0 ? (
                         searchResults.map((item, index) => (
-                            <TouchableOpacity key={index} style={styles.searchItem} onPress={() => handleLeafPress(item.name, item.root)}>
+                            <TouchableOpacity key={index} style={styles.searchItem} onPress={() => handleLeafPress(item.name, item.ancestors)}>
                                 <View style={{ flex: 1 }}>
                                     <Text style={styles.searchItemName}>{item.name}</Text>
-                                    <Text style={styles.searchItemContext}>{item.root} › {item.category}</Text>
+                                    <Text style={styles.searchItemContext}>{item.ancestors.join(' › ')}</Text>
                                 </View>
                                 <ArrowUpRight size={16} color={colors.textFaint} />
                             </TouchableOpacity>

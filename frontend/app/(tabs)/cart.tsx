@@ -14,6 +14,7 @@ import { StockLimitError, useCart } from '../../context/CartContext';
 import { useCheckout } from '../../context/CheckoutContext';
 import { Text } from '../../components/ui/ScaledText';
 import { FREE_DELIVERY_MIN, orderTotals } from '../../utils/orderTotals';
+import { sortSizes } from '../../utils/sizes';
 
 interface CartItemProps {
     item: any;
@@ -26,16 +27,6 @@ interface CartItemProps {
 
 // Sizes read naturally as XS→XXL, or numerically for shoes. Same ordering the
 // website's cart uses.
-const SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL'];
-function sortSizes(sizes: string[]) {
-    if (sizes.every(s => !isNaN(Number(s)))) return [...sizes].sort((a, b) => Number(a) - Number(b));
-    return [...sizes].sort((a, b) => {
-        const ai = SIZE_ORDER.indexOf(a.toUpperCase());
-        const bi = SIZE_ORDER.indexOf(b.toUpperCase());
-        return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
-    });
-}
-
 function CartItem({ item, selected, onToggleSelect, onRemove, onUpdateQuantity, onChangeSize }: CartItemProps) {
     const router = useRouter();
     const [changingSize, setChangingSize] = React.useState(false);

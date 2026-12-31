@@ -16,6 +16,7 @@ import { productService, Shop } from '../../services/product';
 const SHOP_CATEGORIES: { id: string; label: string; roots: string[] | null }[] = [
     { id: 'all', label: 'All Shops', roots: null },
     { id: 'fashion', label: 'Fashion', roots: ['fashion', 'accessories'] },
+    { id: 'kids', label: 'Kids', roots: ['kids'] },
     { id: 'footwear', label: 'Footwear', roots: ['footwear'] },
     { id: 'beauty', label: 'Beauty', roots: ['beauty'] },
     { id: 'electronics', label: 'Electronics', roots: ['gadgets', 'electrical appliances'] },

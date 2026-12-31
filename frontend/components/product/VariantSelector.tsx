@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, TouchableOpacity, View } from 'react-native';
+import { Modal, Pressable, ScrollView, TouchableOpacity, View } from 'react-native';
 import { Text } from '../ui/ScaledText';
 import { createStyles } from '../../constants/theme';
+import { sizeGuide, sortSizes } from '../../utils/sizes';
 
 interface VariantSelectorProps {
     sizes?: string[];
@@ -10,27 +11,19 @@ interface VariantSelectorProps {
     onSelectSize?: (size: string) => void;
 }
 
-// Same chart the customer website shows (ProductDetail.jsx)
-const SIZE_CHART_ROWS = [
-    ['XS', '36', '26', '16.5'],
-    ['S', '38', '27', '17'],
-    ['M', '40', '28', '17.5'],
-    ['L', '42', '29', '18'],
-    ['XL', '44', '30', '18.5'],
-    ['XXL', '46', '31', '19'],
-];
-
 export default function VariantSelector({
-    sizes,
+    sizes: rawSizes,
     sizeQuantities,
     selectedSize,
     onSelectSize,
 }: VariantSelectorProps) {
     const [sizeChartOpen, setSizeChartOpen] = useState(false);
 
-    if (!sizes || sizes.length === 0) {
+    if (!rawSizes || rawSizes.length === 0) {
         return null;
     }
+    const sizes = sortSizes(rawSizes);
+    const guide = sizeGuide(sizes);
 
     return (
         <View style={styles.container}>
@@ -39,9 +32,11 @@ export default function VariantSelector({
                 <View style={styles.section}>
                     <View style={styles.sizeHeaderRow}>
                         <Text style={styles.label}>SIZE</Text>
-                        <TouchableOpacity onPress={() => setSizeChartOpen(true)}>
-                            <Text style={styles.sizeChartLink}>Size Chart</Text>
-                        </TouchableOpacity>
+                        {guide && (
+                            <TouchableOpacity onPress={() => setSizeChartOpen(true)}>
+                                <Text style={styles.sizeChartLink}>Size Chart</Text>
+                            </TouchableOpacity>
+                        )}
                     </View>
                     <View style={styles.row}>
                         {sizes.map((size) => {
@@ -84,17 +79,19 @@ export default function VariantSelector({
                 </View>
             )}
 
+            {guide && (
             <Modal visible={sizeChartOpen} transparent animationType="fade" onRequestClose={() => setSizeChartOpen(false)}>
                 <Pressable style={styles.modalOverlay} onPress={() => setSizeChartOpen(false)}>
                     <Pressable style={styles.modalCard} onPress={() => {}}>
                         <Text style={styles.modalTitle}>Size Chart</Text>
+                        <ScrollView style={{ maxHeight: 380 }}>
                         <View style={styles.chartTable}>
                             <View style={[styles.chartRow, styles.chartHeadRow]}>
-                                {['Size', 'Chest (in)', 'Length (in)', 'Shoulder (in)'].map((h) => (
+                                {guide.head.map((h) => (
                                     <Text key={h} style={[styles.chartCell, styles.chartHeadCell]}>{h}</Text>
                                 ))}
                             </View>
-                            {SIZE_CHART_ROWS.map((row) => (
+                            {guide.rows.map((row) => (
                                 <View key={row[0]} style={styles.chartRow}>
                                     {row.map((cell, i) => (
                                         <Text key={i} style={[styles.chartCell, i === 0 && styles.chartCellFirst]}>{cell}</Text>
@@ -102,13 +99,15 @@ export default function VariantSelector({
                                 </View>
                             ))}
                         </View>
-                        <Text style={styles.chartNote}>Measurements are approximate — actual fit may vary slightly by style.</Text>
+                        </ScrollView>
+                        <Text style={styles.chartNote}>{guide.note}</Text>
                         <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setSizeChartOpen(false)}>
                             <Text style={styles.modalCloseText}>Close</Text>
                         </TouchableOpacity>
                     </Pressable>
                 </Pressable>
             </Modal>
+            )}
         </View>
     );
 }
