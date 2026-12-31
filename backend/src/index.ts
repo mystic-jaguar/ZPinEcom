@@ -22,6 +22,7 @@ import userRoutes from './routes/users';
 import wishlistRoutes from './routes/wishlist';
 import { prepareSensitiveDataEncryption } from './utils/encryption';
 import { logger } from './utils/logger';
+import { minVersion } from './utils/minVersion';
 import redis from './utils/redis';
 
 dotenv.config();
@@ -95,6 +96,7 @@ app.use(inputSanitizer);
 
 // ─── Routes ─────────────────────────────────────────────────────────────────
 app.post('/api/v1/client-log', clientLogLimiter, clientLog);
+app.get('/api/v1/min-version', minVersion);
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/products', productRoutes);

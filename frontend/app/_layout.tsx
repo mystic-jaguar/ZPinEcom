@@ -7,6 +7,7 @@ import { palette } from "../constants/theme";
 import { OpeningScreen } from "../components/common/Loader";
 import { Opening } from "../components/common/LoaderArt";
 import OfflineBanner from "../components/common/OfflineBanner";
+import { UpdateGate } from "../components/common/UpdateGate";
 import { LocationRequiredScreen } from "../components/common/ZoneScreens";
 import { AddressProvider } from "../context/AddressContext";
 import { AuthPromptProvider, useRequireAuth } from "../context/AuthPromptContext";
@@ -128,6 +129,7 @@ export default function RootLayout() {
             </UserProvider>
           </SearchProvider>
           <OfflineBanner />
+          <UpdateGate />
           </NetworkProvider>
         </ErrorBoundary>
       </SafeAreaProvider>
