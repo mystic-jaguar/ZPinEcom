@@ -1,0 +1,33 @@
+#!/bin/bash
+# (Re)builds the zpin_staging database from the newest production backup. Run: sudo -u postgres staging-data
+# Structure of every table, but rows ONLY from the tables listed here. An allowlist on purpose:
+# a table added later stays empty in staging until somebody decides it holds no personal data.
+set -euo pipefail
+cd /
+DB=zpin_staging; ROLE=zpin_staging
+SAFE="categories attributes attribute_options category_attributes products product_images product_size_barcodes
+      promo_banners platform_settings delivery_payout_configs delivery_payout_conditions"
+dump=$(ls -t /var/backups/zpin/zpin_ecommerce_*.dump | head -1)
+list=$(mktemp); trap 'rm -f "$list"' EXIT
+
+dropdb --if-exists --force "$DB"
+createdb -T template0 -O "$ROLE" "$DB"
+psql -d "$DB" -XAtqc "revoke connect on database $DB from public"
+psql -d "$DB" -Xqc 'create extension postgis' -c 'create extension "uuid-ossp"' -c 'create extension pg_trgm'
+pg_restore -l "$dump" | grep -v ' EXTENSION ' > "$list"
+pg_restore --exit-on-error --schema-only --no-owner --no-privileges --role="$ROLE" -L "$list" -d "$DB" "$dump"
+args=(); for t in $SAFE; do args+=(-t "$t"); done
+pg_restore --exit-on-error --data-only --disable-triggers --no-owner "${args[@]}" -d "$DB" "$dump"
+
+# Stand-in people. Shops keep the production id only, because products point at it.
+psql -d "$DB" -Xq -v ON_ERROR_STOP=1 -v hash="$STAGING_PASSWORD_HASH" <<'SQL'
+create temp table s as select user_id as id, row_number() over (order by user_id) as n from (select distinct user_id from products) x;
+insert into users (id, user_name, name, email, mobile, password_hash, user_role, is_verified, is_active, is_seller, is_live)
+  select id, 'stagingseller'||n, 'Staging Seller '||n, 'seller'||n||'@staging.test', (9000000000+n)::text, :'hash', 'seller', true, true, true, true from s;
+insert into seller_profiles (id, user_id, personal_address) select left('STG'||n,7), id, 'Test Street '||n||', Pune 411001' from s;
+insert into seller_business_details (user_id, business_name, business_type, address, city, state, pincode, is_verified, kyc_status)
+  select id, 'Staging Shop '||n, 'retail', 'Test Street '||n, 'Pune', 'Maharashtra', '411001', true, 'approved' from s;
+insert into delivery_partner_profiles (user_name, name, mobile, email, password_hash, partner_code, is_verified, is_active)
+  values ('stagingrider', 'Staging Rider', '9000000999', 'rider1@staging.test', :'hash', 'ZPSTAG1', true, true);
+SQL
+psql -d "$DB" -XAtc "select 'staging ready: '||(select count(*) from products)||' products, '||(select count(*) from users)||' sellers'"

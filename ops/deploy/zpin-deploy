@@ -1,0 +1,60 @@
+#!/bin/bash
+# Deploys one of the three app backends without downtime. Run as jay on the VPS.
+#   zpin-deploy ecom|delivery staging   build the newest pushed code and run it on staging
+#   zpin-deploy vendor staging          same, code comes in on stdin (see README.md)
+#   zpin-deploy <app> live              put the image staging is running on production
+#   zpin-deploy <app> rollback          put the previous production image back
+set -euo pipefail
+app=${1:-}; step=${2:-}
+case $app in
+  ecom)     port=5002 standby=5012 env=~/zpin-app-ecom/backend/.env      src=~/zpin-app-ecom ;;
+  delivery) port=5006 standby=5016 env=~/zpin-delivery-app/backend/.env  src=~/zpin-delivery-app ;;
+  vendor)   port=5007 standby=5017 env=~/zpin-vendor-current.env         src= ;;
+  *) echo "usage: zpin-deploy ecom|delivery|vendor staging|live|rollback"; exit 2 ;;
+esac
+name=zpin-$app
+exec 9>/tmp/zpin-deploy.lock; flock -n 9 || { echo "another deploy is running"; exit 1; }
+
+healthy() { for _ in $(seq 60); do curl -fs -m 3 -o /dev/null "http://127.0.0.1:$1/health" && return; sleep 0.5; done; return 1; }
+start() { # name port image [extra docker args]
+  docker run -d --name "$1" --network host --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 \
+    --env-file "$env" -e "PORT=$2" "${@:4}" "$3" >/dev/null; }
+stop() { docker stop -t 20 "$1" >/dev/null; mkdir -p ~/backups/logs; docker logs "$1" > ~/backups/logs/"$1-$(date -u +%Y%m%d_%H%M%S).log" 2>&1; docker rm "$1" >/dev/null; }
+
+swap() { # image: old keeps serving until the standby copy answers; nginx falls back to the standby by itself
+  local new=$1 old; old=$(docker inspect "$name" --format '{{.Image}}')
+  docker rm -f "$name-standby" >/dev/null 2>&1 || true
+  start "$name-standby" "$standby" "$new" -e STANDBY=1
+  if ! healthy "$standby"; then
+    docker logs --tail 30 "$name-standby"; docker rm -f "$name-standby" >/dev/null
+    echo "FAILED: the new version does not start. Production was not touched."; exit 1
+  fi
+  stop "$name"
+  start "$name" "$port" "$new"
+  if ! healthy "$port"; then
+    docker logs --tail 30 "$name"; docker rm -f "$name" >/dev/null; start "$name" "$port" "$old"; healthy "$port" || true
+    stop "$name-standby"; echo "FAILED: went back to the previous version."; exit 1
+  fi
+  docker tag "$old" "$name:rollback"; docker tag "$new" "$name:latest"
+  stop "$name-standby"
+  echo "$name is live: $(docker inspect "$name" --format '{{.Image}}' | cut -c8-19)"
+}
+
+case $step in
+  staging)
+    if [ -n "$src" ]; then
+      git -C "$src" pull -q --ff-only; echo "code: $(git -C "$src" log --oneline -1)"
+      docker build -q -t "$name:next" -f "$src/backend/Dockerfile" "$src/backend" >/dev/null
+    else
+      ctx=$(mktemp -d); trap 'rm -rf "$ctx"' EXIT; tar xf - -C "$ctx"; docker build -q -t "$name:next" "$ctx" >/dev/null
+    fi
+    staging-up "$app" "$name:next"
+    echo "test it on staging, then: zpin-deploy $app live" ;;
+  live)
+    image=$(docker inspect "staging-$app" --format '{{.Image}}')
+    [ "$image" != "$(docker inspect "$name" --format '{{.Image}}')" ] || { echo "production already runs what staging runs"; exit 0; }
+    [ "$(docker inspect "staging-$app" --format '{{.State.Running}} {{.RestartCount}}')" = "true 0" ] || { echo "staging-$app is not healthy, not promoting it"; exit 1; }
+    swap "$image" ;;
+  rollback) swap "$(docker image inspect "$name:rollback" --format '{{.Id}}')" ;;
+  *) echo "usage: zpin-deploy $app staging|live|rollback"; exit 2 ;;
+esac

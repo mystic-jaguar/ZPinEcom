@@ -149,8 +149,16 @@ async function startServer() {
     logger.warn('redis.connect_failed', { message: err.message });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     logger.info('server.started', { port: PORT, env: process.env.NODE_ENV || 'development' });
+  });
+
+  // A deploy sends SIGTERM: take no new connections, finish the requests in progress, then
+  // exit. nginx sends new requests to the standby copy meanwhile (ZPinEcom/ops/deploy).
+  process.on('SIGTERM', () => {
+    logger.info('server.shutdown', { signal: 'SIGTERM' });
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 15_000).unref();
   });
 }
 

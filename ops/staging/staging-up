@@ -1,0 +1,56 @@
+#!/bin/bash
+# Starts (or replaces) the staging copies of the three app backends. Run as jay.
+#   staging-up                    all three, from the images production runs now
+#   staging-up ecom zpin-ecom:next   one of them, from a given image
+# Nothing here may reach a real person: own database and login, own Redis, own keys, no live
+# Razorpay or Cloudinary keys, and every email lands in Mailpit instead of being sent.
+set -euo pipefail
+umask 077
+DIR=~/staging; mkdir -p "$DIR"
+rnd() { openssl rand -base64 "${1:-32}" | tr -d '\n/+=' ; }
+
+if [ ! -f "$DIR/secrets" ]; then
+  { for k in DB_PW ECOM_JWT ECOM_REFRESH VENDOR_JWT VENDOR_REFRESH VENDOR_SESSION DELIVERY_JWT; do echo "$k=$(rnd 36)"; done
+    echo "ENC_KEY=$(openssl rand -base64 32)"; echo "LOGIN_PW=Zp$(rnd 9)7!"; echo "MAIL_PW=$(rnd 12)"; } > "$DIR/secrets"
+fi
+. "$DIR/secrets"
+
+common="NODE_ENV=production
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_NAME=zpin_staging
+DB_USER=zpin_staging
+DB_PASSWORD=$DB_PW
+DATA_ENCRYPTION_KEY=$ENC_KEY
+SMTP_HOST=127.0.0.1
+SMTP_PORT=1026
+SMTP_SECURE=false
+SMTP_USER=staging
+SMTP_PASS=staging
+SMTP_FROM=ZPIN Staging <staging@staging.test>
+RAZORPAY_KEY_ID=${RAZORPAY_TEST_KEY_ID:-rzp_test_not_set}
+RAZORPAY_KEY_SECRET=${RAZORPAY_TEST_KEY_SECRET:-not_set}
+JWT_EXPIRES_IN=15m
+JWT_REFRESH_EXPIRES_IN=30d"
+printf '%s\n' "$common" "JWT_SECRET=$ECOM_JWT" "JWT_REFRESH_SECRET=$ECOM_REFRESH" "DB_SSL_REJECT_UNAUTHORIZED=false" \
+  "REDIS_HOST=127.0.0.1" "REDIS_PORT=6380" "HTTPS_REDIRECT=false" > "$DIR/ecom.env"
+printf '%s\n' "$common" "JWT_SECRET=$VENDOR_JWT" "JWT_REFRESH_SECRET=$VENDOR_REFRESH" "SESSION_SECRET=$VENDOR_SESSION" \
+  "BCRYPT_SALT_ROUNDS=10" "ECOM_API_URL=http://127.0.0.1:6002" "ECOM_JWT_SECRET=$ECOM_JWT" > "$DIR/vendor.env"
+printf '%s\n' "$common" "JWT_SECRET=$DELIVERY_JWT" "DB_SSL=false" "REDIS_URL=redis://127.0.0.1:6380" \
+  "ECOM_API_URL=http://127.0.0.1:6002" "ECOM_JWT_SECRET=$ECOM_JWT" > "$DIR/delivery.env"
+
+# Capped, so a runaway test cannot slow production down.
+run() { docker rm -f "$1" >/dev/null 2>&1 || true
+  docker run -d --name "$1" --network host --restart unless-stopped --cpus 0.5 --memory 384m \
+    --log-opt max-size=5m --log-opt max-file=2 "${@:2}" >/dev/null; }
+
+docker inspect staging-redis >/dev/null 2>&1 || run staging-redis redis:7-alpine redis-server --bind 127.0.0.1 --port 6380 --save "" --maxmemory 64mb --maxmemory-policy allkeys-lru
+docker inspect staging-mail >/dev/null 2>&1 || run staging-mail -e MP_SMTP_BIND_ADDR=127.0.0.1:1026 -e MP_UI_BIND_ADDR=127.0.0.1:8026 \
+  -e MP_SMTP_AUTH_ACCEPT_ANY=1 -e MP_SMTP_AUTH_ALLOW_INSECURE=1 -e MP_MAX_MESSAGES=500 -e "MP_UI_AUTH=zpin:$MAIL_PW" axllent/mailpit
+
+declare -A port=([ecom]=6002 [delivery]=6006 [vendor]=6007)
+start() { local app=$1 image=${2:-$(docker inspect "zpin-$1" --format '{{.Image}}')}
+  run "staging-$app" --env-file "$DIR/$app.env" -e "PORT=${port[$app]}" "$image"
+  for _ in $(seq 60); do curl -fs -o /dev/null "http://127.0.0.1:${port[$app]}/health" && { echo "staging-$app up on ${port[$app]}"; return; }; sleep 0.5; done
+  echo "staging-$app did not start:"; docker logs --tail 20 "staging-$app"; return 1; }
+if [ $# -gt 0 ]; then start "$@"; else for a in ecom vendor delivery; do start "$a"; done; fi
