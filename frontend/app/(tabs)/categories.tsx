@@ -10,6 +10,7 @@ import { categoryImageUrl } from '../../constants/cloudinary';
 import { createStyles, colors, fonts, palette, radius } from '../../constants/theme';
 import { useSearch } from '../../context/SearchContext';
 import { fuzzyScore } from '../../utils/fuzzy';
+import { categoryLabel } from '../../utils/sizes';
 import { Text, TextInput } from '../../components/ui/ScaledText';
 
 // Landing-card artwork + unit noun per root category (reused from home).
@@ -183,7 +184,7 @@ const MainCategoryView = ({ category, onLeafPress }: { category: CategoryNode; o
                                     setExpandedSection(isExpanded ? null : child.id);
                                 }}
                             >
-                                <Text style={styles.level2Title}>{child.name}</Text>
+                                <Text style={styles.level2Title}>{categoryLabel(child.name)}</Text>
                                 {isExpanded ? <ChevronDown size={20} color={palette.yellow600} /> : <ChevronRight size={20} color={palette.yellow600} />}
                             </TouchableOpacity>
                             {isExpanded && child.children && (
@@ -311,8 +312,8 @@ export default function CategoriesScreen() {
                         searchResults.map((item, index) => (
                             <TouchableOpacity key={index} style={styles.searchItem} onPress={() => handleLeafPress(item.name, item.ancestors)}>
                                 <View style={{ flex: 1 }}>
-                                    <Text style={styles.searchItemName}>{item.name}</Text>
-                                    <Text style={styles.searchItemContext}>{item.ancestors.join(' › ')}</Text>
+                                    <Text style={styles.searchItemName}>{categoryLabel(item.name)}</Text>
+                                    <Text style={styles.searchItemContext}>{item.ancestors.map(categoryLabel).join(' › ')}</Text>
                                 </View>
                                 <ArrowUpRight size={16} color={colors.textFaint} />
                             </TouchableOpacity>

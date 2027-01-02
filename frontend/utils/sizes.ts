@@ -19,6 +19,10 @@ const rank = (size: string): number => {
     return 1e6;
 };
 
+/** What shoppers read for a category: "baby clothing" alone doesn't say which ages. */
+export const categoryLabel = (name: string) =>
+    name.trim().toLowerCase() === 'baby clothing' ? `${name} (0-2 years)` : name;
+
 export const sortSizes = (sizes: string[]): string[] =>
     [...sizes].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 
@@ -41,8 +45,8 @@ const BABY_ROWS = [
     ['Newborn', 'up to 50', '15'], ['0-3M', '50-62', '16'], ['3-6M', '62-68', '17'], ['6-9M', '68-74', '18'],
     ['9-12M', '74-80', '19'], ['12-18M', '80-86', '19.5'], ['18-24M', '86-92', '20'],
 ];
-const KIDS_CHEST = ['21', '22', '23', '24', '25', '26', '27', '28', '29', '30', '31.5', '33', '34.5', '36'];
-const KIDS_ROWS = KIDS_CHEST.map((chest, i) => [`${i + 2}-${i + 3}Y`, `${92 + i * 6}-${98 + i * 6}`, chest]);
+const KIDS_CHEST = ['18', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29', '30', '31.5', '33', '34.5', '36'];
+const KIDS_ROWS = KIDS_CHEST.map((chest, i) => [`${i}-${i + 1}Y`, ['50-80', '80-92'][i] ?? `${80 + i * 6}-${86 + i * 6}`, chest]);
 
 // UK sizes are a third of an inch apart; child 0 is a 4 inch last, about 1.5 cm longer than the foot.
 const footCm = (n: number) => ((4 + n / 3) * 2.54 - 1.5).toFixed(1);

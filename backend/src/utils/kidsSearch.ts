@@ -21,7 +21,8 @@ const ALL = `(${IS_KIDS})`;
 const BOYS = forGender('boys clothing', 'Girls');
 const GIRLS = forGender('girls clothing', 'Boys');
 const BABY = `(${IS_KIDS} AND (${GROUP} = 'baby clothing'
-  OR LOWER(p.deepest_category_name) IN ('baby booties', 'mittens & booties sets', 'rattles & infant toys')))`;
+  OR LOWER(p.deepest_category_name) IN ('baby booties', 'mittens & booties sets', 'rattles & infant toys')
+  OR COALESCE((p.size_quantities->>'0-1Y')::int, 0) + COALESCE((p.size_quantities->>'1-2Y')::int, 0) > 0))`;
 const TOYS = `(${IS_KIDS} AND ${GROUP} = 'toys & games')`;
 
 const WORDS = new Map<string, string>(Object.entries({

@@ -17,6 +17,7 @@ import { productService, ProductListParams } from '../services/product';
 import { ProductObject } from '../types/types';
 import { productOneLiner } from '../utils/productDetail';
 import { Text } from '../components/ui/ScaledText';
+import { categoryLabel } from '../utils/sizes';
 
 const { width } = Dimensions.get('window');
 const PAGE_SIZE = 20;
@@ -221,7 +222,7 @@ export default function ProductListing() {
             <Pressable style={styles.backBtn} onPress={goBack}>
                 <ChevronLeft size={22} color={colors.textStrong} />
             </Pressable>
-            <ZText variant="h3" style={styles.title} numberOfLines={1}>{screenTitle}</ZText>
+            <ZText variant="h3" style={styles.title} numberOfLines={1}>{categoryLabel(screenTitle)}</ZText>
             <View style={styles.topIcons}>
                 <Pressable onPress={() => router.push('/product-search')} hitSlop={6}><Search size={22} color={colors.textStrong} /></Pressable>
                 <Pressable onPress={() => router.push('/(tabs)/cart')} hitSlop={6}><ShoppingBag size={22} color={colors.textStrong} /></Pressable>
@@ -265,7 +266,7 @@ export default function ProductListing() {
                         const active = activeFilter === name;
                         return (
                             <Pressable key={name} style={[styles.tab, active && styles.tabActive]} onPress={() => onSelectTab(name)}>
-                                <Text style={[styles.tabText, active && styles.tabTextActive]}>{name}</Text>
+                                <Text style={[styles.tabText, active && styles.tabTextActive]}>{categoryLabel(name)}</Text>
                             </Pressable>
                         );
                     })}
